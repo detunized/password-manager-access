@@ -15,7 +15,7 @@ using R = PasswordManagerAccess.OnePassword.Response;
 
 namespace PasswordManagerAccess.OnePassword
 {
-    public static class Client
+    public static partial class Client
     {
         public const string DefaultDomain = "my.1password.com";
         public const string ClientName = "1Password CLI";
@@ -37,6 +37,7 @@ namespace PasswordManagerAccess.OnePassword
             }
             catch (Exception)
             {
+                // We only need to dispose in case of an error, otherwise it's returned with the session.
                 transport.Dispose();
                 throw;
             }
@@ -234,7 +235,7 @@ namespace PasswordManagerAccess.OnePassword
             var sessionRest = MakeRestClient(rest, sessionId: sessionId);
 
             // Step 2: Perform SRP exchange
-            var sessionKey = Srp.Perform(credentials, srpInfo, sessionId, sessionRest);
+            var sessionKey = SrpV1.Perform(credentials, srpInfo, sessionId, sessionRest);
 
             // Assign a request signer now that we have a key.
             // All the following requests are expected to be signed with the MAC.
@@ -255,15 +256,40 @@ namespace PasswordManagerAccess.OnePassword
             return $"https://{domain}/api";
         }
 
-        internal static RestClient MakeRestClient(IRestTransport transport, string baseUrl, IRequestSigner signer = null, string sessionId = null)
+        // TODO: Rename to MakeRestClient after the migration is complete
+        internal static RestClient MakeSystemJsonRestClient(
+            IRestTransport transport,
+            string baseUrl,
+            IRequestSigner signer = null,
+            string sessionId = null
+        ) => MakeRestClientInternal(transport, baseUrl, signer, sessionId, useSystemJson: true);
+
+        // TODO: Remove this after the migration to System.Text.Json is complete
+        internal static RestClient MakeRestClient(IRestTransport transport, string baseUrl, IRequestSigner signer = null, string sessionId = null) =>
+            MakeRestClientInternal(transport, baseUrl, signer, sessionId, useSystemJson: false);
+
+        // TODO: Remove this after the migration to System.Text.Json is complete
+        internal static RestClient MakeRestClientInternal(
+            IRestTransport transport,
+            string baseUrl,
+            IRequestSigner signer = null,
+            string sessionId = null,
+            bool useSystemJson = false
+        )
         {
             var headers = new Dictionary<string, string>(2) { ["X-AgileBits-Client"] = ClientId };
             if (!sessionId.IsNullOrEmpty())
                 headers["X-AgileBits-Session-ID"] = sessionId;
 
-            return new RestClient(transport, baseUrl, signer, headers);
+            return new RestClient(transport, baseUrl, signer, headers, useSystemJson: useSystemJson);
         }
 
+        internal static RestClient MakeSystemJsonRestClient(RestClient rest, IRequestSigner signer = null, string sessionId = null)
+        {
+            return MakeSystemJsonRestClient(rest.Transport, rest.BaseUrl, signer ?? rest.Signer, sessionId);
+        }
+
+        // TODO: Remove this after the migration to System.Text.Json is complete
         internal static RestClient MakeRestClient(RestClient rest, IRequestSigner signer = null, string sessionId = null)
         {
             return MakeRestClient(rest.Transport, rest.BaseUrl, signer ?? rest.Signer, sessionId);
@@ -940,14 +966,20 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static T PostEncryptedJson<T>(string endpoint, Dictionary<string, object> parameters, AesKey sessionKey, RestClient rest)
         {
+            var encrypted = PostEncryptedJsonNoDecrypt<R.Encrypted>(endpoint, parameters, sessionKey, rest);
+            return DecryptResponse<T>(encrypted, sessionKey);
+        }
+
+        internal static T PostEncryptedJsonNoDecrypt<T>(string endpoint, Dictionary<string, object> parameters, AesKey sessionKey, RestClient rest)
+        {
             var payload = JsonConvert.SerializeObject(parameters);
             var encryptedPayload = sessionKey.Encrypt(payload.ToBytes());
 
-            var response = rest.PostJson<R.Encrypted>(endpoint, encryptedPayload.ToDictionary());
+            var response = rest.PostJson<T>(endpoint, encryptedPayload.ToDictionary());
             if (!response.IsSuccessful)
                 throw MakeError(response);
 
-            return DecryptResponse<T>(response.Data, sessionKey);
+            return response.Data;
         }
 
         internal static T DecryptResponse<T>(R.Encrypted encrypted, IDecryptor decryptor)
