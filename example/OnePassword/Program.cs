@@ -99,7 +99,7 @@ namespace Example
                     },
                     device,
                     new TextUi(totpSecret),
-                    new PlainStorage(),
+                    new AsyncPlainStorage(),
                     CancellationToken.None
                 );
             }
