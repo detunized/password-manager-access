@@ -21,8 +21,10 @@ namespace PasswordManagerAccess.OnePassword
     // [x] implement mfa method selection
     // [x] implement mfa attempts
     // [ ] figure out if webauthn is possible on macos
+    // [ ] add cancellation tokens to the async storage
+    // [ ] implement internal static async Task<(AesKey, RestClient)> Login(
 
-    public static class Client
+    public static partial class Client
     {
         public const string DefaultDomain = "my.1password.com";
         public const string ClientName = "1Password CLI";
