@@ -22,7 +22,7 @@ namespace PasswordManagerAccess.OnePassword
     // [x] implement mfa attempts
     // [ ] figure out if webauthn is possible on macos
     // [x] add cancellation tokens to the async storage
-    // [ ] implement internal static async Task<(AesKey, RestClient)> Login(
+    // [x] implement internal static async Task<(AesKey, RestClient)> Login(
 
     public static partial class Client
     {
