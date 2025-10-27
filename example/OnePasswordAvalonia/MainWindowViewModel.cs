@@ -4,8 +4,8 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
-using System.Reactive;
 using System.Linq;
+using System.Reactive;
 using System.Threading;
 using System.Threading.Tasks;
 using OneOf;
@@ -84,7 +84,11 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
 
     private bool _isLoggingIn = false;
     public bool IsLoginEnabled =>
-        !string.IsNullOrEmpty(Username) && !string.IsNullOrEmpty(Password) && !string.IsNullOrEmpty(AccountKey) && !string.IsNullOrEmpty(DeviceId) && !_isLoggingIn;
+        !string.IsNullOrEmpty(Username)
+        && !string.IsNullOrEmpty(Password)
+        && !string.IsNullOrEmpty(AccountKey)
+        && !string.IsNullOrEmpty(DeviceId)
+        && !_isLoggingIn;
 
     public bool IsCancelEnabled => _isLoggingIn;
 
