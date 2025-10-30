@@ -1,5 +1,9 @@
 # Changelog
 
+## 29.0.0-preview
+  - 1Password: the module refactored to be completely async (major incompatible API change)
+  - 1Password: Avalonia UI based GUI example program
+
 ## 28.2.0
   - 1Password: added `VaultItem.CreatedAt` and `VaultItem.UpdatedAt` properties
 

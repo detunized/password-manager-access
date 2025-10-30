@@ -1,5 +1,80 @@
 # Upgrade notes
 
+## To 29.0.0
+
+This version introduces a lot of API changes. They are quite similar to the changes with the other
+modules that were migrated to async (see LastPass).
+
+The main entry points have changed to the following:
+
+```cs
+public static class Client
+{
+    public static async Task<Session> LogIn(
+        Credentials credentials,
+        AppInfo app,
+        IAsyncUi ui,
+        IAsyncSecureStorage storage,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task<Session> LogIn(
+        ServiceAccount serviceAccount,
+        AppInfo app,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task LogOut(
+        Session session,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task<VaultInfo[]> ListAllVaults(
+        Session session,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task<Vault> OpenVault(
+        VaultInfo info,
+        Session session,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task<OneOf<Account, SshKey, NoItem>> GetItem(
+        string itemId,
+        string vaultId,
+        Session session,
+        CancellationToken cancellationToken
+    );
+}
+```
+
+Changes to all the methods are pretty straightforward, except the first `LogIn`. The UI has changed into:
+
+```cs
+public interface IAsyncUi : IDuoAsyncUi
+{
+    Task<OneOf<Otp, MfaMethod, Canceled>> ProvideGoogleAuthPasscode(
+        int attempt,
+        MfaMethod[] otherMethods,
+        CancellationToken cancellationToken
+    );
+
+    Task<OneOf<RememberMe, MfaMethod, Canceled>> ProvideWebAuthnRememberMe(
+        int attempt,
+        MfaMethod[] otherMethods,
+        CancellationToken cancellationToken
+    );
+}
+```
+
+`ProvideGoogleAuthPasscode` and `ProvideWebAuthnRememberMe` now are both async and return `OneOf` of
+different options. They are used to return a result, select a different MFA method or signal a
+cancellation. See LastPass for more details. The changes are very similar. Make sure to not return
+any MFA methods that are not passed in the `otherMethods` parameter. The UI implementation should
+also respect the `cancellationToken` and allow the top-level to cancel the whole operation if
+needed.
+
 ## To 28.0.0
 
 `Ui.OpenInBrowser` must be implemeneted to allow the user to open a URL in a browser to trigger the
