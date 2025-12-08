@@ -3,6 +3,7 @@
 
 #nullable enable
 
+using System;
 using System.Linq;
 using Konscious.Security.Cryptography;
 using PasswordManagerAccess.Common;

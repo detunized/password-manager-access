@@ -5,18 +5,10 @@
 
 namespace PasswordManagerAccess.Bitwarden;
 
-public class ClientInfoCliApi
+public record ClientInfoCliApi
 {
-    public readonly string ClientId;
-    public readonly string ClientSecret;
-    public readonly string Password;
-    public readonly string DeviceId;
-
-    public ClientInfoCliApi(string clientId, string clientSecret, string password, string deviceId)
-    {
-        ClientId = clientId;
-        ClientSecret = clientSecret;
-        Password = password;
-        DeviceId = deviceId;
-    }
+    public required string ClientId { get; init; }
+    public required string ClientSecret { get; init; }
+    public required string Password { get; init; }
+    public required string DeviceId { get; init; }
 }

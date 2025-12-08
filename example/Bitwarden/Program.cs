@@ -3,6 +3,8 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Bitwarden;
@@ -12,6 +14,7 @@ using PasswordManagerAccess.Example.Common;
 // ReSharper disable once CheckNamespace
 namespace PasswordManagerAccess.Example.Bitwarden
 {
+
     public static class Program
     {
         public static async Task Main(string[] args)
@@ -58,15 +61,16 @@ namespace PasswordManagerAccess.Example.Bitwarden
             Console.WriteLine("Using the CLI/API mode with manual sequence");
 
             var session = await Client.LogIn(
-                new ClientInfoCliApi(
-                    clientId: config["client-id"],
-                    clientSecret: config["client-secret"],
-                    password: config["password"],
-                    deviceId: deviceId
-                ),
-                baseUrl,
-                CancellationToken.None
-            );
+                    new ClientInfoCliApi
+                    {
+                        ClientId = config["client-id"],
+                        ClientSecret = config["client-secret"],
+                        Password = config["password"],
+                        DeviceId = deviceId,
+                    },
+                    baseUrl,
+                    CancellationToken.None
+                );
 
             // Enable this to get a single item from a vault
             var getSingleItem = false;
@@ -127,7 +131,13 @@ namespace PasswordManagerAccess.Example.Bitwarden
             }
 
             var vault = await Client.Open(
-                new ClientInfoCliApi(clientId: clientId, clientSecret: config["client-secret"], password: config["password"], deviceId: deviceId),
+                new ClientInfoCliApi
+                {
+                    ClientId = clientId,
+                    ClientSecret = config["client-secret"],
+                    Password = config["password"],
+                    DeviceId = deviceId,
+                },
                 baseUrl,
                 CancellationToken.None
             );
