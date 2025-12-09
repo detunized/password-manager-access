@@ -63,7 +63,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
             Console.WriteLine("Using the CLI/API mode with manual sequence");
 
             var session = await Client.LogIn(
-                    new ClientInfoCliApi
+                    new ClientInfoApi
                     {
                         ClientId = config["client-id"],
                         ClientSecret = config["client-secret"],
@@ -133,7 +133,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
             }
 
             var vault = await Client.Open(
-                new ClientInfoCliApi
+                new ClientInfoApi
                 {
                     ClientId = clientId,
                     ClientSecret = config["client-secret"],
