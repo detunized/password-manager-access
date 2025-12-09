@@ -1,5 +1,65 @@
 # Upgrade notes
 
+## To 30.0.0
+
+`ClientInfoCliApi` has been renamed to `ClientInfoApi` for clarity. This is an API mode and has
+nothing to do with CLI. And its constructor with positional parameters has been removed in favor of
+required init-only properties. This makes it harder to pass wrong values.
+
+```cs
+public record ClientInfoApi
+{
+    public required string ClientId { get; init; }
+    public required string ClientSecret { get; init; }
+    public required string Password { get; init; }
+    public required string DeviceId { get; init; }
+}
+```
+
+All the "browser mode" methods have been removed along with the storage and the UI.
+
+The one shot `Open` method is now async and takes a cancellation token.
+
+```cs
+public static class Client
+{
+    public static async Task<Vault> Open(
+        ClientInfoApi clientInfo,
+        string baseUrl,
+        CancellationToken cancellationToken
+    );
+}
+```
+
+The `LogIn`, `Download` , `GetItem` and `LogOut` methods are now async as well.
+
+```cs
+public static class Client
+{
+    public static async Task<Session> LogIn(
+        ClientInfoApi clientInfo,
+        string baseUrl,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task<Vault> DownloadVault(
+        Session session,
+        CancellationToken cancellationToken
+    );
+
+    public static Task LogOut(
+        Session session,
+        CancellationToken cancellationToken
+    );
+
+    public static async Task<OneOf<Account, SshKey, NoItem>> GetItem(
+        string itemId,
+        Session session,
+        CancellationToken cancellationToken
+    );
+}
+```
+
 ## To 29.0.0
 
 This version introduces a lot of API changes. They are quite similar to the changes with the other
