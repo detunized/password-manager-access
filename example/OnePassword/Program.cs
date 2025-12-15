@@ -154,7 +154,7 @@ namespace Example
                     },
                     device,
                     new TextUi(totpSecret),
-                    new AsyncPlainStorage(),
+                    new PlainStorage(),
                     cancellationToken
                 );
             }
