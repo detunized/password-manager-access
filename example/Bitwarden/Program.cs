@@ -62,6 +62,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
             // Fully non-interactive CLI/API mode
             Console.WriteLine("Using the CLI/API mode with manual sequence");
 
+            var storage = new AsyncPlainStorage();
             var session = await Client.LogIn(
                     new ClientInfoApi
                     {
@@ -71,6 +72,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
                         DeviceId = deviceId,
                         BaseUrl = baseUrl,
                     },
+                    storage,
                     CancellationToken.None
                 );
 
@@ -132,6 +134,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
                 return;
             }
 
+            var storage = new AsyncPlainStorage();
             var vault = await Client.Open(
                 new ClientInfoApi
                 {
@@ -141,6 +144,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
                     DeviceId = deviceId,
                     BaseUrl = baseUrl,
                 },
+                storage,
                 CancellationToken.None
             );
 
