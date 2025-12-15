@@ -69,8 +69,8 @@ namespace PasswordManagerAccess.Example.Bitwarden
                         ClientSecret = config["client-secret"],
                         Password = config["password"],
                         DeviceId = deviceId,
+                        BaseUrl = baseUrl,
                     },
-                    baseUrl,
                     CancellationToken.None
                 );
 
@@ -139,8 +139,8 @@ namespace PasswordManagerAccess.Example.Bitwarden
                     ClientSecret = config["client-secret"],
                     Password = config["password"],
                     DeviceId = deviceId,
+                    BaseUrl = baseUrl,
                 },
-                baseUrl,
                 CancellationToken.None
             );
 
