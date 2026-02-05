@@ -243,6 +243,11 @@
         "resolved": "0.11.0",
         "contentHash": "MEnrZ3UIiH40hjzMDsxrTyi8dtqB5ziv3iBeeU4bXsL/7NLSal9F1lZKpK+tfBRnUoDSdtcW3KufE4yhATOMCA=="
       },
+      "NaCl.Net": {
+        "type": "Transitive",
+        "resolved": "0.1.13",
+        "contentHash": "AVg1455RQnyTy6tiessudruZHvbl70QWRPyx3og2I1Fei17LDNc7Z3DRgqN2+PsySBui/1EDP4A7adhQXydi6g=="
+      },
       "Newtonsoft.Json": {
         "type": "Transitive",
         "resolved": "13.0.3",
@@ -359,6 +364,7 @@
           "Google.Protobuf": "[3.28.1, )",
           "HtmlAgilityPack": "[1.11.65, )",
           "Konscious.Security.Cryptography.Argon2": "[1.3.1, )",
+          "NaCl.Net": "[0.1.13, )",
           "Newtonsoft.Json": "[13.0.3, )",
           "OneOf": "[3.0.271, )",
           "PgpCore": "[6.5.1, )",
