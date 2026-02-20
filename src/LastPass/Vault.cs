@@ -32,10 +32,10 @@ namespace PasswordManagerAccess.LastPass
 
         // This method should be used to check if the user account is an SSO account.
         // In case of the SSO account the password in the Open method should be left blank.
-        public static Task<bool> IsSsoAccount(string username, CancellationToken cancellationToken)
+        public static async Task<bool> IsSsoAccount(string username, CancellationToken cancellationToken)
         {
             using var transport = new RestTransport();
-            return Client.IsSsoAccount(username, transport, cancellationToken);
+            return await Client.IsSsoAccount(username, transport, cancellationToken).ConfigureAwait(false);
         }
 
         public static string GenerateRandomClientId() => Crypto.RandomHex(32);
