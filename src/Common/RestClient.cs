@@ -336,7 +336,12 @@ namespace PasswordManagerAccess.Common
                 // To use on the iOS Simulator just use the macOS proxy in Charles
                 // To use on Android add a proxy to the Wi-Fi settings and install the certificate from Charles
 #if MITM_PROXY
-                handler.Proxy = new WebProxy("http://127.0.0.1:8888");
+                // Charles Proxy
+                // handler.Proxy = new WebProxy("http://127.0.0.1:8888");
+
+                // mitmproxy
+                handler.Proxy = new WebProxy("http://127.0.0.1:8080");
+                handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
 #endif
             }
 
