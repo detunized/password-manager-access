@@ -577,10 +577,10 @@ internal static class Model
     public record LoginInfo
     {
         [JsonPropertyName("userUuid")]
-        public required string UserUuid { get; init; }
+        public string? UserUuid { get; init; }
 
         [JsonPropertyName("signInAddress")]
-        public required string SignInAddress { get; init; }
+        public string? SignInAddress { get; init; }
 
         [JsonPropertyName("authMethods")]
         public required AuthMethod[] AuthMethods { get; init; }
