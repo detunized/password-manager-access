@@ -1,5 +1,8 @@
 # Changelog
 
+## 31.0.3
+  - 1Password: fixed MFA login crashing when the server response is missing dsecret
+
 ## 31.0.2
   - LastPass: added support for base64-encoded encrypted private key
 
