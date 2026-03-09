@@ -575,7 +575,7 @@ namespace PasswordManagerAccess.OnePassword
                             .ConfigureAwait(false);
 
                         // Store the token with the application. Next time we're not going to need to enter any passcodes.
-                        if (secondFactorResult.RememberMe)
+                        if (secondFactorResult.RememberMe && !string.IsNullOrEmpty(token))
                             await storage.StoreString(RememberMeTokenKey, token, cancellationToken).ConfigureAwait(false);
 
                         return new MfaSuccess();
@@ -844,7 +844,7 @@ namespace PasswordManagerAccess.OnePassword
                     )
                     .ConfigureAwait(false);
 
-                return response.RememberMeToken;
+                return response.RememberMeToken ?? "";
             }
             catch (BadCredentialsException e)
             {

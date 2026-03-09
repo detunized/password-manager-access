@@ -299,8 +299,11 @@ internal static class Model
 
     public record Mfa
     {
+        // Optional, could be absent for some responses
+        // TODO: It's not clear which setting makes this disappear. Possibly something to do with forcing 2FA on every login from the admin settings.
+        //       Investigate this!
         [JsonPropertyName("dsecret")]
-        public required string RememberMeToken { get; init; }
+        public string? RememberMeToken { get; init; }
     }
 
     public record VaultItemsBatch
