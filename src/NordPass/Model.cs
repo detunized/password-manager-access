@@ -1,6 +1,9 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+// All types here are for serialization only
+// ReSharper disable ClassNeverInstantiated.Global
+
 #nullable enable
 
 using System;
@@ -99,8 +102,50 @@ internal static class Model
         public required VaultItem[] Items { get; init; }
     }
 
-    // Encrypted vault item, could be: "folder", "item" or "option"
-    // Option we ignore.
+    // GET /v1/users/current
+    public record CurrentUserResponse
+    {
+        [JsonPropertyName("organization_key")]
+        public OrganizationKey? OrganizationKey { get; init; }
+    }
+
+    public record OrganizationKey
+    {
+        [JsonPropertyName("uuid")]
+        public required string Uuid { get; init; }
+
+        [JsonPropertyName("item_public_key")]
+        public required string ItemPublicKey { get; init; }
+
+        [JsonPropertyName("encrypted_item_private_key")]
+        public required string EncryptedItemPrivateKey { get; init; }
+
+        [JsonPropertyName("secret_public_key")]
+        public string? SecretPublicKey { get; init; }
+
+        [JsonPropertyName("encrypted_secret_private_key")]
+        public string? EncryptedSecretPrivateKey { get; init; }
+
+        [JsonPropertyName("items")]
+        public required OrganizationKeyFolder[] Items { get; init; }
+    }
+
+    public record OrganizationKeyFolder
+    {
+        [JsonPropertyName("item_id")]
+        public required string ItemId { get; init; }
+
+        [JsonPropertyName("item_type")]
+        public required string ItemType { get; init; }
+
+        [JsonPropertyName("public_key")]
+        public required string PublicKey { get; init; }
+
+        [JsonPropertyName("secret_public_key")]
+        public string? SecretPublicKey { get; init; }
+    }
+
+    // Encrypted vault item, could be: "folder", "shared_folder", "item" or "option" (ignored).
     public record VaultItem
     {
         [JsonPropertyName("item_id")]
@@ -121,8 +166,14 @@ internal static class Model
         [JsonPropertyName("dek_info")]
         public required string DekInfo { get; init; }
 
+        // Optional: it's null for shared items, they are in Keys[]
         [JsonPropertyName("item_key")]
-        public required ItemKey ItemKey { get; init; }
+        public ItemKey? ItemKey { get; init; }
+
+        // Optional: it's null for non-shared items.
+        // Shared items use this array instead of ItemKey. Each entry represents a key encrypted for a different recipient/context.
+        [JsonPropertyName("keys")]
+        public SharedItemKey[]? Keys { get; init; }
 
         // SplitSecret (v1.1.0+): secret is stored separately from the main value
         [JsonPropertyName("secret")]
@@ -155,6 +206,31 @@ internal static class Model
         // SplitSecret (v1.1.0+): separate key pair for the secret
         [JsonPropertyName("encrypted_secret_private_key")]
         public string? EncryptedSecretPrivateKey { get; init; }
+    }
+
+    // Key entry from the "keys" array on shared vault items
+    public record SharedItemKey
+    {
+        [JsonPropertyName("encrypted_item_private_key")]
+        public required string EncryptedItemPrivateKey { get; init; }
+
+        [JsonPropertyName("folder_id")]
+        public string? FolderId { get; init; }
+
+        [JsonPropertyName("identity_key_id")]
+        public string? IdentityKeyId { get; init; }
+
+        [JsonPropertyName("status")]
+        public string? Status { get; init; }
+
+        [JsonPropertyName("deleted_at")]
+        public string? DeletedAt { get; init; }
+
+        [JsonPropertyName("encrypted_secret_private_key")]
+        public string? EncryptedSecretPrivateKey { get; init; }
+
+        [JsonPropertyName("dek_info")]
+        public string? DekInfo { get; init; }
     }
 
     // API error response for checking error codes

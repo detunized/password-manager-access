@@ -101,7 +101,7 @@ public class ClientTest : TestBase
         var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault"))!;
 
         // Act
-        var vault = Client.DecryptVault(MasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems);
+        var vault = Client.DecryptVault(MasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
 
         // Assert
         vault.Accounts.Length.ShouldBe(6);
@@ -150,7 +150,8 @@ public class ClientTest : TestBase
             .Get(GetFixture("providers"))
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -174,7 +175,8 @@ public class ClientTest : TestBase
             .Get(GetFixture("vault-items-page-1"))
             .ExpectHeader("Authorization", RenewedAccessToken)
             .Get(GetFixture("vault-items-page-2"))
-            .ExpectHeader("Authorization", RenewedAccessToken);
+            .ExpectHeader("Authorization", RenewedAccessToken)
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -199,7 +201,8 @@ public class ClientTest : TestBase
             .Post(GetFixture("oauth-token"))
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -219,7 +222,8 @@ public class ClientTest : TestBase
             .Post(GetFixture("renew-token")) // refresh succeeds
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -239,7 +243,8 @@ public class ClientTest : TestBase
             .Post(GetFixture("oauth-token"))
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -259,7 +264,8 @@ public class ClientTest : TestBase
             .Post(GetFixture("oauth-token"))
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -279,7 +285,8 @@ public class ClientTest : TestBase
             .Post(GetFixture("oauth-token"))
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -316,7 +323,8 @@ public class ClientTest : TestBase
             .Post(GetFixture("oauth-token"))
             .Get(GetFixture("identities"))
             .Get(GetFixture("vault-items-page-1"))
-            .Get(GetFixture("vault-items-page-2"));
+            .Get(GetFixture("vault-items-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(Email, MasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
@@ -600,7 +608,7 @@ public class ClientTest : TestBase
         var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-business"))!;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems);
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
 
         // Assert
         vault.Accounts.Length.ShouldBe(6);
@@ -626,7 +634,7 @@ public class ClientTest : TestBase
         var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-business"))!;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems);
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
 
         // Assert
         var amazon = vault.Accounts.First(a => a.Name == "Amazon");
@@ -647,7 +655,7 @@ public class ClientTest : TestBase
         var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-business"))!;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems);
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
 
         // Assert
         var github = vault.Accounts.First(a => a.Name == "GitHub");
@@ -681,7 +689,8 @@ public class ClientTest : TestBase
             .Get(GetFixture("providers-business"))
             .Get(GetFixture("identities-business"))
             .Get(GetFixture("vault-items-business-page-1"))
-            .Get(GetFixture("vault-items-business-page-2"));
+            .Get(GetFixture("vault-items-business-page-2"))
+            .Get(GetFixture("current-user"));
 
         // Act
         var vault = await Client.OpenVault(BusinessEmail, BusinessMasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);

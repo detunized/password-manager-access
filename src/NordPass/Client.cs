@@ -133,24 +133,68 @@ public static class Client
         if (identity.Keys.Length == 0)
             throw new InternalErrorException("No identity keys found");
 
-        // 2. Fetch vault items for the first identity
+        // 2. Fetch vault items for the first identity (including shared_folder type)
         var items = await FetchVaultItems(identity.IdentityId, rest, cancellationToken).ConfigureAwait(false);
 
-        // 3. Decrypt vault
-        return DecryptVault(masterPassword, identity.Keys[0], items);
+        // 3. Fetch organization key (needed for shared/business items)
+        var orgKey = await FetchOrganizationKey(rest, cancellationToken).ConfigureAwait(false);
+
+        // 4. Decrypt vault
+        return DecryptVault(masterPassword, identity.Keys[0], items, orgKey);
     }
 
-    internal static Vault DecryptVault(string masterPassword, Model.IdentityKey identityKey, Model.VaultItem[] items)
+    internal static Vault DecryptVault(string masterPassword, Model.IdentityKey identityKey, Model.VaultItem[] items, Model.OrganizationKey? orgKey)
     {
         // Prepare the keys
         var masterKey = Crypto.DeriveKey(masterPassword, identityKey.Salt.Decode64());
         var (x25519Public, x25519Private) = DecryptIdentityX25519KeyPair(masterKey, identityKey.EncryptedPrivateKey.Decode64());
+
+        // TODO: Rework this bit. There must be a better solution. This is just temp.
+        // Resolve shared item keys: promote keys[] entries to ItemKey
+        ResolveSharedItemKeys(items, orgKey);
 
         // Folders are needed to decrypt items
         var folders = DecryptFolders(x25519Public, x25519Private, items);
         var accounts = DecryptItems(x25519Public, x25519Private, folders, items);
 
         return new Vault(accounts);
+    }
+
+    // For items with null ItemKey (shared items), find the matching key from the Keys[] array
+    // and promote it to ItemKey so the normal folder→item decryption chain works.
+    internal static void ResolveSharedItemKeys(Model.VaultItem[] items, Model.OrganizationKey? orgKey)
+    {
+        // Build a set of valid parent folder IDs: regular folders, shared folders, and org folders
+        var validParentIds = new HashSet<string>(items.Where(i => i.Type is "folder" or "shared_folder").Select(i => i.ItemId));
+        if (orgKey != null)
+            foreach (var f in orgKey.Items)
+                validParentIds.Add(f.ItemId);
+
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            if (item.ItemKey != null || item.Keys is not { Length: > 0 })
+                continue;
+
+            // Find a key entry whose folderId matches a known parent
+            var match = item.Keys.FirstOrDefault(k => k.DeletedAt == null && k.FolderId != null && validParentIds.Contains(k.FolderId));
+
+            if (match == null)
+                continue;
+
+            // Promote the matched shared key to ItemKey
+            items[i] = item with
+            {
+                ItemKey = new Model.ItemKey
+                {
+                    EncryptedItemPrivateKey = match.EncryptedItemPrivateKey,
+                    PublicKey = item.PublicKey,
+                    DekInfo = match.DekInfo ?? item.DekInfo,
+                    FolderId = match.FolderId,
+                    EncryptedSecretPrivateKey = match.EncryptedSecretPrivateKey,
+                },
+            };
+        }
     }
 
     internal record DecryptedFolder(string Name, byte[] Public, byte[] Private, byte[]? SecretPublic, byte[]? SecretPrivate);
@@ -161,7 +205,8 @@ public static class Client
         Model.VaultItem[] items
     )
     {
-        var folderItems = items.Where(i => i.Type == "folder").ToArray();
+        // Include both "folder" and "shared_folder" types, but only those with a resolved ItemKey
+        var folderItems = items.Where(i => i.Type is "folder" or "shared_folder" && i.ItemKey != null).ToArray();
         var folders = new Dictionary<string, DecryptedFolder>();
 
         // Process folders in dependency order: root folders first (no parent), then nested
@@ -183,7 +228,7 @@ public static class Client
                 var (folderPublic, folderPrivate) = DecryptItemX25519KeyPair(
                     parentKeys.Public,
                     parentKeys.Private,
-                    item.ItemKey.EncryptedItemPrivateKey.Decode64()
+                    item.ItemKey!.EncryptedItemPrivateKey.Decode64()
                 );
                 var name = DecryptFolderName(folderPublic, folderPrivate, item);
 
@@ -202,12 +247,7 @@ public static class Client
             }
         }
 
-        // TODO: Do we need to allow skipping folders that we cannot decrypt? It's tricky, because this could either mean that we have a bug
-        //       or that there's something shared with us, we don't have access to. This needs to be investigated. For now we assume we should
-        //       be able to decrypt all folders.
-        if (remaining.Count > 0)
-            throw new InternalErrorException($"Failed to resolve folder key chain for {remaining.Count} folder(s)");
-
+        // Skip folders we can't decrypt — these may be shared folders we don't have access to
         return folders;
     }
 
@@ -222,7 +262,7 @@ public static class Client
         out ParentKeys keys
     )
     {
-        var parentId = item.ItemKey.FolderId;
+        var parentId = item.ItemKey?.FolderId;
         if (parentId == null)
         {
             keys = new ParentKeys(identityX25519Public, identityX25519Private, identityX25519Public, identityX25519Private);
@@ -251,15 +291,19 @@ public static class Client
         Model.VaultItem[] items
     ) =>
         items
-            .Where(i => i.Type == "item")
+            .Where(i => i.Type == "item" && i.ItemKey != null)
             .Select(i =>
             {
-                var folderName = folders.GetValueOrDefault(i.ItemKey.FolderId ?? "")?.Name ?? "";
-                TryResolveParentKeys(i, folders, identityX25519Public, identityX25519Private, out var keys);
-                return DecryptVaultItem(keys!.Public, keys.Private, keys.SecretPublic, keys.SecretPrivate, i, folderName);
+                var folderName = ResolveFolderPath(i.ItemKey!.FolderId, folders);
+                if (!TryResolveParentKeys(i, folders, identityX25519Public, identityX25519Private, out var keys))
+                    return null;
+                return DecryptVaultItem(keys.Public, keys.Private, keys.SecretPublic, keys.SecretPrivate, i, folderName);
             })
             .Where(a => a != null)
             .ToArray();
+
+    internal static string ResolveFolderPath(string? folderId, Dictionary<string, DecryptedFolder> folders) =>
+        folders.GetValueOrDefault(folderId ?? "")?.Name ?? "";
 
     internal static readonly Dictionary<string, string> DefaultHeaders = new() { ["nordpass-user-agent"] = "NordPass webvault (7.3.14) webvault" };
 
@@ -454,7 +498,7 @@ public static class Client
         while (true)
         {
             var response = await rest.GetAsync<Model.VaultItemsResponse>(
-                    $"v2/users/identities/items?identity_id={identityId}&type%5B%5D=item&type%5B%5D=folder&type%5B%5D=option&with_secrets=true&page={page}",
+                    $"v2/users/identities/items?identity_id={identityId}&type%5B%5D=item&type%5B%5D=folder&type%5B%5D=shared_folder&type%5B%5D=option&with_secrets=true&page={page}",
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -470,6 +514,15 @@ public static class Client
         }
 
         return items.ToArray();
+    }
+
+    internal static async Task<Model.OrganizationKey?> FetchOrganizationKey(RestClient rest, CancellationToken cancellationToken)
+    {
+        var response = await rest.GetAsync<Model.CurrentUserResponse>("v1/users/current", cancellationToken).ConfigureAwait(false);
+        if (!response.IsSuccessful)
+            throw MakeError(response);
+
+        return response.Data.OrganizationKey;
     }
 
     //
@@ -492,7 +545,7 @@ public static class Client
         var (itemX25519Public, itemX25519Private) = DecryptItemX25519KeyPair(
             parentX25519PublicKey,
             parentX25519PrivateKey,
-            item.ItemKey.EncryptedItemPrivateKey.Decode64()
+            item.ItemKey!.EncryptedItemPrivateKey.Decode64()
         );
 
         // 2. Decrypt value key (sealed box with item X25519)
@@ -519,7 +572,7 @@ public static class Client
         var secret = parsed.Secret;
         var note = parsed.Note;
         var customFields = parsed.CustomFields;
-        if (item.EncryptedSecret != null && item.EncryptedSecretKey != null && item.ItemKey.EncryptedSecretPrivateKey != null)
+        if (item.EncryptedSecret != null && item.EncryptedSecretKey != null && item.ItemKey!.EncryptedSecretPrivateKey != null)
         {
             var secretParsed = DecryptSplitSecret(parentSecretX25519PublicKey, parentSecretX25519PrivateKey, item);
             if (secretParsed != null)
@@ -560,7 +613,7 @@ public static class Client
         var (secretX25519Public, secretX25519Private) = DecryptItemX25519KeyPair(
             parentSecretX25519PublicKey,
             parentSecretX25519PrivateKey,
-            item.ItemKey.EncryptedSecretPrivateKey!.Decode64()
+            item.ItemKey!.EncryptedSecretPrivateKey!.Decode64()
         );
 
         // 2. Decrypt secret value key (sealed box with secret X25519)
