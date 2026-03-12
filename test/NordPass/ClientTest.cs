@@ -27,11 +27,11 @@ public class ClientTest : TestBase
         var encryptedPrivateKey = EncryptedIdentityPrivateKey.Decode64();
 
         // Act
-        var (publicKey, privateKey) = Client.DecryptIdentityX25519KeyPair(masterKey, encryptedPrivateKey);
+        var keyPair = Client.DecryptIdentityX25519KeyPair(masterKey, encryptedPrivateKey);
 
         // Assert
-        publicKey.ShouldBe(X25519PublicKey.Decode64());
-        privateKey.ShouldBe(X25519PrivateKey.Decode64());
+        keyPair.Public.ShouldBe(X25519PublicKey.Decode64());
+        keyPair.Private.ShouldBe(X25519PrivateKey.Decode64());
     }
 
     [Fact]
@@ -699,6 +699,95 @@ public class ClientTest : TestBase
         vault.Accounts.Length.ShouldBe(6);
         vault.Accounts.First(a => a.Name == "Minimal Entry").Password.ShouldBe("minpass123");
         vault.Accounts.First(a => a.Name == "Amazon").Password.ShouldBe("Amaz0n$hopping#1");
+    }
+
+    //
+    // Shared folders (ref #9)
+    //
+
+    [Fact]
+    public void DecryptVault_decrypts_shared_items()
+    {
+        // Arrange
+        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
+        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+
+        // Act
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+
+        // Assert
+        vault.Accounts.Length.ShouldBe(10);
+
+        var sharedBlah = vault.Accounts.First(a => a.Name == "Shared blah");
+        sharedBlah.Username.ShouldBe("blah@blah.com");
+        sharedBlah.Password.ShouldBe("blahblah");
+        sharedBlah.Url.ShouldBe("https://blah.com");
+        sharedBlah.Note.ShouldBe("blah blah blah");
+
+        var blahShared = vault.Accounts.First(a => a.Name == "Blah shared");
+        blahShared.Username.ShouldBe("john.doe@gmail.com");
+        blahShared.Password.ShouldBe("blahblah");
+        blahShared.Url.ShouldBe("https://blah.com");
+        blahShared.Note.ShouldBe("hey");
+    }
+
+    [Fact]
+    public void DecryptVault_shared_items_have_shared_folder_names()
+    {
+        // Arrange
+        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
+        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+
+        // Act
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+
+        // Assert
+        var sharedBlah = vault.Accounts.First(a => a.Name == "Shared blah");
+        sharedBlah.Folder.ShouldBe("shared-with-27-february-2026");
+
+        var blahShared = vault.Accounts.First(a => a.Name == "Blah shared");
+        blahShared.Folder.ShouldBe("shared-with-10-march-2026");
+    }
+
+    [Fact]
+    public void DecryptVault_shared_items_still_decrypts_non_shared_items()
+    {
+        // Arrange
+        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
+        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+
+        // Act
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+
+        // Assert
+        var amazon = vault.Accounts.First(a => a.Name == "Amazon");
+        amazon.Password.ShouldBe("Amaz0n$hopping#1");
+        amazon.Folder.ShouldBe("Shopping");
+
+        var github = vault.Accounts.First(a => a.Name == "GitHub");
+        github.Password.ShouldBe("S3cureP@ss!2024");
+        github.Folder.ShouldBe("Development");
+    }
+
+    [Fact]
+    public async Task OpenVault_shared_account_with_valid_access_token()
+    {
+        // Arrange
+        var storage = await MakeStorageWithAuth(accessTokenValid: true, refreshTokenValid: true);
+        var flow = new RestFlow { UseSystemJson = true }
+            .Get(GetFixture("providers-business"))
+            .Get(GetFixture("identities-business"))
+            .Get(GetFixture("vault-items-shared-page-1"))
+            .Get(GetFixture("vault-items-shared-page-2"))
+            .Get(GetFixture("current-user-shared"));
+
+        // Act
+        var vault = await Client.OpenVault(BusinessEmail, BusinessMasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
+
+        // Assert
+        vault.Accounts.Length.ShouldBe(10);
+        vault.Accounts.First(a => a.Name == "Shared blah").Password.ShouldBe("blahblah");
+        vault.Accounts.First(a => a.Name == "Blah shared").Password.ShouldBe("blahblah");
     }
 
     //
