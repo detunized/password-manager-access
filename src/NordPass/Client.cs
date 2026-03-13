@@ -146,27 +146,81 @@ public static class Client
 
     internal static Vault DecryptVault(string masterPassword, Model.IdentityKey identityKey, Model.VaultItem[] items, Model.OrganizationKey? orgKey)
     {
+        // 1. The master key is derived from the master user provided password and the salt stored on the server.
         var masterKey = Crypto.DeriveKey(masterPassword, identityKey.Salt.Decode64());
+
+        // 2. The root identity key pair is encrypted with the master key. Everything else is encrypted with this key pair, directly or indirectly (via shared folder keys).
         var identityKeyPair = DecryptIdentityX25519KeyPair(masterKey, identityKey.EncryptedPrivateKey.Decode64());
-        var identityKeys = new Keychain.Keys(identityKeyPair, identityKeyPair);
 
+        // 3. Collect all the items we would want to decrypt (folders, shared folders and items).
         var itemsById = items.Where(i => SupportedItemTypes.Contains(i.Type)).ToDictionary(i => i.ItemId);
-        var orgItemIds = orgKey?.Items.Select(i => i.ItemId).ToHashSet() ?? [];
-        var keychain = new Keychain(identityKeys, identityKey.IdentityKeyId, itemsById, orgItemIds);
 
-        var accounts = items.Where(i => i.Type == "item").Select(i => DecryptAccount(i, keychain)).Where(a => a != null).ToArray();
+        // 4. Build a keychain that can lazily decrypt item keys on demand by walking up the parent chain (item -> folder -> shared folder -> org).
+        var keychain = BuildKeychain(identityKeyPair, itemsById, orgKey);
+
+        var accounts = items.Where(i => i.Type == "item").Select(i => DecryptAccount(i, keychain, itemsById)).Where(a => a != null).ToArray();
 
         return new Vault(accounts);
     }
 
-    internal static Account? DecryptAccount(Model.VaultItem item, Keychain keychain)
+    internal static Keychain BuildKeychain(KeyPair identityKeys, Dictionary<string, Model.VaultItem> itemsById, Model.OrganizationKey? orgKey)
     {
-        var keys = keychain.GetKeys(item);
+        var keychain = new Keychain(identityKeys);
+
+        // Org root items are different org root folders that contain shared items. Usually it's "vaults", "groups" and "shares".
+        // The "vaults" folder holds all user's top-level items.
+        // The "groups" folder holds shared folders that are shared with the user's group(s).
+        // The "shares" folder holds single items shared with the user.
+        // Though it's all different parents, they all have the same key pair (the org key pair).
+        if (orgKey != null)
+            foreach (var orgItem in orgKey.Items)
+                keychain.Add(orgItem.ItemId, null, orgKey.EncryptedItemPrivateKey, orgKey.EncryptedSecretPrivateKey);
+
+        // Add all item keys to the keychain
+        foreach (var item in itemsById.Values)
+        {
+            if (item.ItemKey != null)
+            {
+                // Regular items have their own keys encrypted its parent key pair (folder/shared folder/org).
+                keychain.Add(item.ItemId, item.ItemKey.FolderId, item.ItemKey.EncryptedItemPrivateKey, item.ItemKey.EncryptedSecretPrivateKey);
+            }
+            else if (item.Keys != null)
+            {
+                // Shared items have other keys associated with then. This is the same key encrypted with different envelopes. For example the same
+                // item could be accessed through a shared folder, directly or via a group share. In that case we need to try different keys and see
+                // which one we can decrypt.
+                foreach (var k in item.Keys.Where(k => k.DeletedAt == null))
+                {
+                    keychain.Add(item.ItemId, k.FolderId ?? k.IdentityKeyId, k.EncryptedItemPrivateKey, k.EncryptedSecretPrivateKey);
+                    break;
+                }
+            }
+        }
+
+        return keychain;
+    }
+
+    internal static Account? DecryptAccount(Model.VaultItem item, Keychain keychain, Dictionary<string, Model.VaultItem> itemsById)
+    {
+        var keys = keychain.Get(item.ItemId);
         if (keys == null)
             return null;
 
-        var folder = keychain.GetFolderName(item);
+        var folder = ResolveFolderName(item.ItemId, keychain, itemsById);
         return DecryptVaultItem(keys, item, folder);
+    }
+
+    internal static string ResolveFolderName(string itemId, Keychain keychain, Dictionary<string, Model.VaultItem> itemsById)
+    {
+        var parentId = keychain.GetParentId(itemId);
+        if (parentId == null || !itemsById.TryGetValue(parentId, out var folder))
+            return "";
+
+        var parentKeys = keychain.Get(parentId);
+        if (parentKeys == null)
+            return "";
+
+        return DecryptFolderName(parentKeys.Regular.Public, parentKeys.Regular.Private, folder);
     }
 
     internal static readonly HashSet<string> SupportedItemTypes = ["folder", "shared_folder", "item"];
@@ -397,9 +451,9 @@ public static class Client
     // Decrypts a vault item using the already-decrypted item keys from the keychain.
     // Chain: item key pair -> value key -> value -> Account.
     // Only items of type "password" are parsed, other types return null.
-    internal static Account? DecryptVaultItem(Keychain.Keys keys, Model.VaultItem item, string folder)
+    internal static Account? DecryptVaultItem(KeySet keySet, Model.VaultItem item, string folder)
     {
-        var valueKey = DecryptValueKey(keys.Regular.Public, keys.Regular.Private, item.EncryptedValueKey.Decode64());
+        var valueKey = DecryptValueKey(keySet.Regular.Public, keySet.Regular.Private, item.EncryptedValueKey.Decode64());
         var outerJson = DecryptItemValue(valueKey, item.Value.Decode64());
 
         var wrapper =
@@ -418,7 +472,7 @@ public static class Client
         var customFields = parsed.CustomFields;
         if (item.EncryptedSecret != null && item.EncryptedSecretKey != null)
         {
-            var secretParsed = DecryptSplitSecret(keys.Secret, item);
+            var secretParsed = DecryptSplitSecret(keySet.Secret, item);
             if (secretParsed != null)
             {
                 secret ??= secretParsed.Secret;
@@ -443,7 +497,7 @@ public static class Client
     }
 
     // Decrypts the SplitSecret (v1.1.0+) using the item's secret key pair.
-    internal static Model.DecryptedPassword? DecryptSplitSecret(Keychain.KeyPair secretKeys, Model.VaultItem item)
+    internal static Model.DecryptedPassword? DecryptSplitSecret(KeyPair secretKeys, Model.VaultItem item)
     {
         var secretValueKey = DecryptValueKey(secretKeys.Public, secretKeys.Private, item.EncryptedSecretKey!.Decode64());
         var secretJson = DecryptItemValue(secretValueKey, item.EncryptedSecret!.Decode64());
@@ -470,10 +524,10 @@ public static class Client
         return parsed.Title ?? "";
     }
 
-    internal static Keychain.KeyPair DecryptIdentityX25519KeyPair(byte[] masterKey, byte[] encryptedPrivateKey)
+    internal static KeyPair DecryptIdentityX25519KeyPair(byte[] masterKey, byte[] encryptedPrivateKey)
     {
         var (pub, priv) = Ed25519ToX25519KeyPair(Crypto.DecryptXChaCha20Poly1305(encryptedPrivateKey, masterKey).Decode64());
-        return new Keychain.KeyPair(pub, priv);
+        return new KeyPair(pub, priv);
     }
 
     internal static (byte[] Public, byte[] Private) DecryptItemX25519KeyPair(
