@@ -56,16 +56,6 @@ internal static class Model
         public required string RefreshExpiresAt { get; init; }
     }
 
-    // Vault fixture (for testing)
-    public record Vault
-    {
-        [JsonPropertyName("identities")]
-        public required Identity[] Identities { get; init; }
-
-        [JsonPropertyName("vaultItems")]
-        public required VaultItem[] VaultItems { get; init; }
-    }
-
     public record Identity
     {
         [JsonPropertyName("identity_id")]

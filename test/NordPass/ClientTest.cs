@@ -84,8 +84,8 @@ public class ClientTest : TestBase
     public void DeriveKey_from_password_matches_expected_master_key()
     {
         // Arrange
-        var vault = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault"))!;
-        var salt = vault.Identities[0].Keys[0].Salt.Decode64();
+        var identityKey = LoadIdentityKey("identities");
+        var salt = identityKey.Salt.Decode64();
 
         // Act
         var masterKey = Crypto.DeriveKey(MasterPassword, salt);
@@ -98,10 +98,10 @@ public class ClientTest : TestBase
     public void DecryptVault_decrypts_all_items()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault"))!;
+        var (identityKey, items) = LoadVaultFixture("identities", "vault-items-page-1");
 
         // Act
-        var vault = Client.DecryptVault(MasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
+        var vault = Client.DecryptVault(MasterPassword, identityKey, items, null);
 
         // Assert
         vault.Accounts.Length.ShouldBe(6);
@@ -605,10 +605,10 @@ public class ClientTest : TestBase
     public void DecryptVault_decrypts_business_account_with_split_secrets()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-business"))!;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-business-page-1");
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, null);
 
         // Assert
         vault.Accounts.Length.ShouldBe(6);
@@ -631,10 +631,10 @@ public class ClientTest : TestBase
     public void DecryptVault_business_account_decrypts_passwords_via_secret_chain()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-business"))!;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-business-page-1");
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, null);
 
         // Assert
         var amazon = vault.Accounts.First(a => a.Name == "Amazon");
@@ -652,10 +652,10 @@ public class ClientTest : TestBase
     public void DecryptVault_business_account_decrypts_nested_folder_items()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-business"))!;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-business-page-1");
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, null);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, null);
 
         // Assert
         var github = vault.Accounts.First(a => a.Name == "GitHub");
@@ -709,11 +709,11 @@ public class ClientTest : TestBase
     public void DecryptVault_decrypts_shared_items()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
-        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-shared-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         vault.Accounts.Length.ShouldBe(11);
@@ -735,11 +735,11 @@ public class ClientTest : TestBase
     public void DecryptVault_shared_items_have_shared_folder_names()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
-        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-shared-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         var sharedBlah = vault.Accounts.First(a => a.Name == "Shared blah");
@@ -753,11 +753,11 @@ public class ClientTest : TestBase
     public void DecryptVault_decrypts_group_shared_items()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
-        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-shared-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         var groupItem = vault.Accounts.First(a => a.Name == "inside shared-with-group-a");
@@ -772,11 +772,11 @@ public class ClientTest : TestBase
     public void DecryptVault_shared_items_still_decrypts_non_shared_items()
     {
         // Arrange
-        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
-        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+        var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-shared-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         var amazon = vault.Accounts.First(a => a.Name == "Amazon");
@@ -812,6 +812,16 @@ public class ClientTest : TestBase
     //
     // Helpers
     //
+
+    private Model.IdentityKey LoadIdentityKey(string identitiesFixture) =>
+        ParseFixture<Model.Identity[]>(identitiesFixture, useSystemJson: true)[0].Keys[0];
+
+    private (Model.IdentityKey Key, Model.VaultItem[] Items) LoadVaultFixture(string identitiesFixture, string itemsFixture)
+    {
+        var identityKey = LoadIdentityKey(identitiesFixture);
+        var items = ParseFixture<Model.VaultItemsResponse>(itemsFixture, useSystemJson: true).Items;
+        return (identityKey, items);
+    }
 
     private const string Email = "test@example.com";
 
