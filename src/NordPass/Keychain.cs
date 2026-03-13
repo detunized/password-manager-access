@@ -3,6 +3,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using PasswordManagerAccess.Common;
 
@@ -17,39 +18,75 @@ internal record KeySet(KeyPair Regular, KeyPair Secret)
 }
 
 // A key store that lazily decrypts keys on demand by walking up the parent chain.
-// Each key has an ID and a parent ID (encrypted-by). The chain terminates at the root
-// (parent ID is null), which uses the pre-decrypted root keys.
+// Each item may have multiple key entries (e.g. shared items accessible through different paths).
+// The chain terminates at the root (parent ID is null), which uses the pre-decrypted root keys.
 internal class Keychain(KeyPair root)
 {
     public void Add(string id, string? parentId, string encryptedPrivateKey, string? encryptedSecretPrivateKey)
     {
-        _entries[id] = new Entry(parentId, encryptedPrivateKey, encryptedSecretPrivateKey);
+        if (!_entries.TryGetValue(id, out var list))
+            _entries[id] = list = [];
+
+        list.Add(new Entry(parentId, encryptedPrivateKey, encryptedSecretPrivateKey));
     }
 
     public KeySet? Get(string id)
     {
-        if (!_entries.TryGetValue(id, out var entry))
+        if (!_entries.TryGetValue(id, out var entries))
             return null;
 
-        if (entry.Decrypted != null)
-            return entry.Decrypted;
+        // Return cached result if already resolved
+        foreach (var entry in entries)
+            if (entry.Decrypted != null)
+                return entry.Decrypted;
 
-        var parent = entry.ParentId == null ? _root : Get(entry.ParentId);
-        if (parent == null)
-            return null;
+        // Try each key entry until one resolves successfully
+        foreach (var entry in entries)
+        {
+            var parent = entry.ParentId == null ? _root : Get(entry.ParentId);
+            if (parent == null)
+                continue;
 
-        var regular = DecryptKeyPair(parent.Regular, entry.EncryptedPrivateKeyBase64);
-        var secret = entry.EncryptedSecretPrivateKeyBase64 != null ? DecryptKeyPair(parent.Secret, entry.EncryptedSecretPrivateKeyBase64) : regular;
+            try
+            {
+                // All items have regular keys. In some items it encrypts everything. In others, it only encrypts non-secret data.
+                var regular = DecryptKeyPair(parent.Regular, entry.EncryptedPrivateKeyBase64);
 
-        entry.Decrypted = new KeySet(regular, secret);
-        return entry.Decrypted;
+                // Secret keys are optional. It's only available for encryption version 1.1.0+. It encrypts the secret part of data.
+                var secret = regular;
+                if (entry.EncryptedSecretPrivateKeyBase64 != null)
+                    secret = DecryptKeyPair(parent.Secret, entry.EncryptedSecretPrivateKeyBase64);
+
+                // Update cache
+                entry.Decrypted = new KeySet(regular, secret);
+
+                return entry.Decrypted;
+            }
+            catch (Exception)
+            {
+                // This key path didn't work, try the next one
+            }
+        }
+
+        return null;
     }
 
     //
     // Internal
     //
 
-    internal string? GetParentId(string id) => _entries.GetValueOrDefault(id)?.ParentId;
+    internal string? GetParentId(string id)
+    {
+        if (!_entries.TryGetValue(id, out var entries))
+            return null;
+
+        // Return parent from the resolved entry if available
+        foreach (var entry in entries)
+            if (entry.Decrypted != null)
+                return entry.ParentId;
+
+        return entries[0].ParentId;
+    }
 
     internal static KeyPair DecryptKeyPair(KeyPair parentKeys, string encryptedPrivateKey)
     {
@@ -68,5 +105,5 @@ internal class Keychain(KeyPair root)
     }
 
     private readonly KeySet _root = new(root);
-    private readonly Dictionary<string, Entry> _entries = new();
+    private readonly Dictionary<string, List<Entry>> _entries = new();
 }

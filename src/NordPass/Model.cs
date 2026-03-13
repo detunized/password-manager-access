@@ -146,7 +146,7 @@ internal static class Model
         public string? SecretPublicKey { get; init; }
     }
 
-    // Encrypted vault item, could be: "folder", "shared_folder", "item" or "option" (ignored).
+    // Encrypted vault item, could be: "folder", "shared_folder", "group", "item" or "option" (ignored).
     public record VaultItem
     {
         [JsonPropertyName("item_id")]

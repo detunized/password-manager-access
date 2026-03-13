@@ -176,25 +176,17 @@ public static class Client
             foreach (var orgItem in orgKey.Items)
                 keychain.Add(orgItem.ItemId, null, orgKey.EncryptedItemPrivateKey, orgKey.EncryptedSecretPrivateKey);
 
-        // Add all item keys to the keychain
+        // Add all item keys to the keychain. Items may have multiple key entries (e.g. shared items accessible through
+        // different paths like shared folders, groups, or direct shares). All entries are added and the keychain will
+        // try each one during resolution.
         foreach (var item in itemsById.Values)
         {
             if (item.ItemKey != null)
-            {
-                // Regular items have their own keys encrypted its parent key pair (folder/shared folder/org).
                 keychain.Add(item.ItemId, item.ItemKey.FolderId, item.ItemKey.EncryptedItemPrivateKey, item.ItemKey.EncryptedSecretPrivateKey);
-            }
-            else if (item.Keys != null)
-            {
-                // Shared items have other keys associated with then. This is the same key encrypted with different envelopes. For example the same
-                // item could be accessed through a shared folder, directly or via a group share. In that case we need to try different keys and see
-                // which one we can decrypt.
+
+            if (item.Keys != null)
                 foreach (var k in item.Keys.Where(k => k.DeletedAt == null))
-                {
                     keychain.Add(item.ItemId, k.FolderId ?? k.IdentityKeyId, k.EncryptedItemPrivateKey, k.EncryptedSecretPrivateKey);
-                    break;
-                }
-            }
         }
 
         return keychain;
@@ -223,7 +215,7 @@ public static class Client
         return DecryptFolderName(parentKeys.Regular.Public, parentKeys.Regular.Private, folder);
     }
 
-    internal static readonly HashSet<string> SupportedItemTypes = ["folder", "shared_folder", "item"];
+    internal static readonly HashSet<string> SupportedItemTypes = ["folder", "shared_folder", "group", "item"];
     internal static readonly Dictionary<string, string> DefaultHeaders = new() { ["nordpass-user-agent"] = "NordPass webvault (7.3.14) webvault" };
 
     internal static (string Verifier, string Challenge) GeneratePkce()
@@ -417,7 +409,7 @@ public static class Client
         while (true)
         {
             var response = await rest.GetAsync<Model.VaultItemsResponse>(
-                    $"v2/users/identities/items?identity_id={identityId}&type%5B%5D=item&type%5B%5D=folder&type%5B%5D=shared_folder&type%5B%5D=option&with_secrets=true&page={page}",
+                    $"v2/users/identities/items?identity_id={identityId}&type%5B%5D=item&type%5B%5D=folder&type%5B%5D=shared_folder&type%5B%5D=group&type%5B%5D=option&with_secrets=true&page={page}",
                     cancellationToken
                 )
                 .ConfigureAwait(false);

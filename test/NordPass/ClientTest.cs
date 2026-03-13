@@ -716,7 +716,7 @@ public class ClientTest : TestBase
         var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
 
         // Assert
-        vault.Accounts.Length.ShouldBe(10);
+        vault.Accounts.Length.ShouldBe(11);
 
         var sharedBlah = vault.Accounts.First(a => a.Name == "Shared blah");
         sharedBlah.Username.ShouldBe("blah@blah.com");
@@ -747,6 +747,25 @@ public class ClientTest : TestBase
 
         var blahShared = vault.Accounts.First(a => a.Name == "Blah shared");
         blahShared.Folder.ShouldBe("shared-with-10-march-2026");
+    }
+
+    [Fact]
+    public void DecryptVault_decrypts_group_shared_items()
+    {
+        // Arrange
+        var fixture = JsonSerializer.Deserialize<Model.Vault>(GetFixture("vault-shared"))!;
+        var orgKey = JsonSerializer.Deserialize<Model.CurrentUserResponse>(GetFixture("current-user-shared"))!.OrganizationKey;
+
+        // Act
+        var vault = Client.DecryptVault(BusinessMasterPassword, fixture.Identities[0].Keys[0], fixture.VaultItems, orgKey);
+
+        // Assert
+        var groupItem = vault.Accounts.First(a => a.Name == "inside shared-with-group-a");
+        groupItem.Username.ShouldBe("blah@blah.com");
+        groupItem.Password.ShouldBe("blahblah");
+        groupItem.Url.ShouldBe("https://blah.com");
+        groupItem.Note.ShouldBe("blah blah blah");
+        groupItem.Folder.ShouldBe("shared-with-group-a");
     }
 
     [Fact]
@@ -785,7 +804,7 @@ public class ClientTest : TestBase
         var vault = await Client.OpenVault(BusinessEmail, BusinessMasterPassword, new SuccessUi(), storage, flow, CancellationToken.None);
 
         // Assert
-        vault.Accounts.Length.ShouldBe(10);
+        vault.Accounts.Length.ShouldBe(11);
         vault.Accounts.First(a => a.Name == "Shared blah").Password.ShouldBe("blahblah");
         vault.Accounts.First(a => a.Name == "Blah shared").Password.ShouldBe("blahblah");
     }
