@@ -125,23 +125,23 @@ public static class Client
     {
         // 1. Fetch identities
         var identities = await FetchIdentities(rest, cancellationToken).ConfigureAwait(false);
-        if (identities.Length == 0)
-            throw new InternalErrorException("No identities found");
-
-        // TODO: What should we do when there are multiple identities?
+        if (identities.Length != 1)
+            throw new InternalErrorException($"Expected exactly one identity per user, but got {identities.Length}");
         var identity = identities[0];
-        if (identity.Keys.Length == 0)
-            throw new InternalErrorException("No identity keys found");
 
-        // 2. Fetch vault items for the first identity (including shared_folder type)
+        // 2. We expect exactly one key per identity
+        if (identity.Keys.Length != 1)
+            throw new InternalErrorException($"Expected exactly one key per identity, but got {identity.Keys.Length}");
+        var identityKey = identity.Keys[0];
+
+        // 3. Fetch vault items for the first identity (including shared_folder type)
         var items = await FetchVaultItems(identity.IdentityId, rest, cancellationToken).ConfigureAwait(false);
 
-        // 3. Fetch organization key (needed for shared/business items)
+        // 4. Fetch organization key (needed for shared/business items)
         var orgKey = await FetchOrganizationKey(rest, cancellationToken).ConfigureAwait(false);
 
-        // 4. Decrypt vault
-        // TODO: What should we do when there are multiple keys per identity?
-        return DecryptVault(masterPassword, identity.Keys[0], items, orgKey);
+        // 5. Decrypt vault
+        return DecryptVault(masterPassword, identityKey, items, orgKey);
     }
 
     internal static Vault DecryptVault(string masterPassword, Model.IdentityKey identityKey, Model.VaultItem[] items, Model.OrganizationKey? orgKey)
