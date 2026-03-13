@@ -19,8 +19,9 @@ internal static class Model
         [JsonPropertyName("provider")]
         public required string Provider { get; init; }
 
+        // Optional: sometimes is not provided (default to "us")
         [JsonPropertyName("region")]
-        public required string Region { get; init; }
+        public string? Region { get; init; }
     }
 
     // POST /v1/users/oauth/login

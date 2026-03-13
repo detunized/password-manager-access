@@ -44,7 +44,7 @@ public static class Client
     {
         // 1. Discover the OAuth provider and regional API base for this account
         var providers = await FetchOAuthProviders(email, MakeRestClient(transport), cancellationToken).ConfigureAwait(false);
-        var rest = MakeRestClient(transport, GetApiBase(providers.Region));
+        var rest = MakeRestClient(transport, GetApiBase(providers.Region ?? DefaultRegion));
 
         // Try to skip the browser flow if we have a stored token
         var storedAuth = await LoadStoredAuth(storage, cancellationToken).ConfigureAwait(false);
@@ -559,5 +559,6 @@ public static class Client
     // Data
     //
 
+    internal const string DefaultRegion = "us";
     internal const string DefaultApiBase = "https://api.nordpass.com";
 }
