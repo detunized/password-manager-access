@@ -75,19 +75,6 @@ internal class Keychain(KeyPair root)
     // Internal
     //
 
-    internal string? GetParentId(string id)
-    {
-        if (!_entries.TryGetValue(id, out var entries))
-            return null;
-
-        // Return parent from the resolved entry if available
-        foreach (var entry in entries)
-            if (entry.Decrypted != null)
-                return entry.ParentId;
-
-        return entries[0].ParentId;
-    }
-
     internal static KeyPair DecryptKeyPair(KeyPair parentKeys, string encryptedPrivateKey)
     {
         var (publicKey, privateKey) = Client.DecryptItemX25519KeyPair(parentKeys.Public, parentKeys.Private, encryptedPrivateKey.Decode64());

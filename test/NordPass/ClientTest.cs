@@ -606,9 +606,10 @@ public class ClientTest : TestBase
     {
         // Arrange
         var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-business-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, null);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         vault.Accounts.Length.ShouldBe(6);
@@ -617,7 +618,7 @@ public class ClientTest : TestBase
         minimal.Username.ShouldBe("minuser");
         minimal.Password.ShouldBe("minpass123");
         minimal.Url.ShouldBe("https://minimal.example.com");
-        minimal.Folder.ShouldBe("Organization user vault");
+        minimal.Folder.ShouldBe("");
 
         var blah = vault.Accounts.First(a => a.Name == "Blah!!!");
         blah.Username.ShouldBe("blah");
@@ -807,6 +808,32 @@ public class ClientTest : TestBase
         vault.Accounts.Length.ShouldBe(11);
         vault.Accounts.First(a => a.Name == "Shared blah").Password.ShouldBe("blahblah");
         vault.Accounts.First(a => a.Name == "Blah shared").Password.ShouldBe("blahblah");
+    }
+
+    //
+    // Folder resolution (ref #15)
+    //
+
+    [Fact]
+    public void DecryptVault_resolves_folder_names_correctly()
+    {
+        // Arrange
+        var (identityKey, items) = LoadVaultFixture("identities-deleted", "vault-items-nested-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-deleted", useSystemJson: true).OrganizationKey;
+
+        // Act
+        var vault = Client.DecryptVault(DeletedMasterPassword, identityKey, items, orgKey);
+
+        // Assert
+        vault.Accounts.First(a => a.Name == "Root").Folder.ShouldBe("");
+        vault.Accounts.First(a => a.Name == "In Folder1").Folder.ShouldBe("Folder1");
+        vault.Accounts.First(a => a.Name == "In Folder2").Folder.ShouldBe("Folder2");
+        vault.Accounts.First(a => a.Name == "In Shared1").Folder.ShouldBe("Shared1");
+        vault.Accounts.First(a => a.Name == "In Shared2").Folder.ShouldBe("Shared2");
+        vault.Accounts.First(a => a.Name == "In Shared3").Folder.ShouldBe("Shared3");
+        vault.Accounts.First(a => a.Name == "In Shared via email").Folder.ShouldBe("Shared via email");
+        vault.Accounts.First(a => a.Name == "In Shared via group").Folder.ShouldBe("Shared via group");
+        vault.Accounts.First(a => a.Name == "Shared single item (root)").Folder.ShouldBe("");
     }
 
     //

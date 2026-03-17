@@ -158,9 +158,84 @@ public static class Client
         // 4. Build a keychain that can lazily decrypt item keys on demand by walking up the parent chain (item -> folder -> shared folder -> org).
         var keychain = BuildKeychain(identityKeyPair, itemsById, orgKey);
 
-        var accounts = items.Where(i => i.Type == "item").Select(i => DecryptAccount(i, keychain, itemsById)).Where(a => a != null).ToArray();
+        // 5. Resolve the correct parent folder_id for each item.
+        //    For shared items, item_key may be missing or deleted. In that case, pick the keys[] entry
+        //    whose folder_id points to a known shared folder or group (not the org-root "shares" entry).
+        //    This is how NordPass resolves shared folder nesting.
+        var parentMap = BuildParentMap(items, orgKey);
+
+        var accounts = items
+            .Where(i => i.Type == "item")
+            .Select(i => DecryptAccount(i, keychain, itemsById, parentMap))
+            .Where(a => a != null)
+            .ToArray();
 
         return new Vault(accounts);
+    }
+
+    // Determines the meaningful parent folder_id for each item.
+    // For items with a valid item_key, uses item_key.folder_id.
+    // For shared items (no item_key or deleted), picks the keys[] entry whose folder_id
+    // points to a known shared folder or group, not the org-root.
+    // Shared folders are processed in depth order so parents are known before children.
+    internal static Dictionary<string, string?> BuildParentMap(Model.VaultItem[] items, Model.OrganizationKey? orgKey)
+    {
+        // Collect org root item IDs
+        var orgRootIds = new HashSet<string>();
+        if (orgKey != null)
+            foreach (var item in orgKey.Items)
+                orgRootIds.Add(item.ItemId);
+
+        // Collect IDs of all shared folders and groups (valid targets for shared item parent resolution)
+        var containerIds = new HashSet<string>(items.Where(i => i.Type is "shared_folder" or "group").Select(i => i.ItemId));
+
+        // Identify the org vault container: a folder whose keys[] point to an org root.
+        // Items directly inside it should be treated as root items.
+        var orgVaultContainerIds = new HashSet<string>();
+        foreach (var item in items)
+            if (item.Type == "folder" && item.Keys != null && item.Keys.Any(k => k.FolderId != null && orgRootIds.Contains(k.FolderId)))
+                orgVaultContainerIds.Add(item.ItemId);
+
+        var parentMap = new Dictionary<string, string?>();
+
+        // Process shared folders sorted by depth so parents are resolved before children
+        foreach (var item in items.Where(i => i.Type == "shared_folder").OrderBy(i => i.Depth ?? 0))
+            parentMap[item.ItemId] = ResolveParentFolderId(item, containerIds, orgVaultContainerIds);
+
+        // Process regular items and folders
+        foreach (var item in items.Where(i => i.Type is "item" or "folder"))
+            parentMap[item.ItemId] = ResolveParentFolderId(item, containerIds, orgVaultContainerIds);
+
+        return parentMap;
+    }
+
+    // Picks the correct parent folder_id for an item.
+    // If item_key exists and is not deleted, uses item_key.folder_id.
+    // Otherwise, finds the keys[] entry pointing to a shared folder or group.
+    // Returns null for root items (parent is the org vault container or identity root).
+    internal static string? ResolveParentFolderId(Model.VaultItem item, HashSet<string> containerIds, HashSet<string> orgVaultContainerIds)
+    {
+        // Use item_key if it's valid (not deleted)
+        if (item.ItemKey != null && item.ItemKey.DeletedAt == null)
+        {
+            var folderId = item.ItemKey.FolderId;
+
+            // Items whose parent is the org vault container are at root
+            if (folderId != null && orgVaultContainerIds.Contains(folderId))
+                return null;
+
+            return folderId;
+        }
+
+        // No valid item_key — pick from keys[] the entry pointing to a container (shared folder/group)
+        if (item.Keys != null)
+        {
+            var key = item.Keys.FirstOrDefault(k => k.DeletedAt == null && k.FolderId != null && containerIds.Contains(k.FolderId));
+            if (key != null)
+                return key.FolderId;
+        }
+
+        return null;
     }
 
     internal static Keychain BuildKeychain(KeyPair identityKeys, Dictionary<string, Model.VaultItem> itemsById, Model.OrganizationKey? orgKey)
@@ -192,20 +267,32 @@ public static class Client
         return keychain;
     }
 
-    internal static Account? DecryptAccount(Model.VaultItem item, Keychain keychain, Dictionary<string, Model.VaultItem> itemsById)
+    internal static Account? DecryptAccount(
+        Model.VaultItem item,
+        Keychain keychain,
+        Dictionary<string, Model.VaultItem> itemsById,
+        Dictionary<string, string?> parentMap
+    )
     {
         var keys = keychain.Get(item.ItemId);
         if (keys == null)
             return null;
 
-        var folder = ResolveFolderName(item.ItemId, keychain, itemsById);
+        var folder = ResolveFolderName(item.ItemId, keychain, itemsById, parentMap);
         return DecryptVaultItem(keys, item, folder);
     }
 
-    internal static string ResolveFolderName(string itemId, Keychain keychain, Dictionary<string, Model.VaultItem> itemsById)
+    internal static string ResolveFolderName(
+        string itemId,
+        Keychain keychain,
+        Dictionary<string, Model.VaultItem> itemsById,
+        Dictionary<string, string?> parentMap
+    )
     {
-        var parentId = keychain.GetParentId(itemId);
-        if (parentId == null || !itemsById.TryGetValue(parentId, out var folder))
+        if (!parentMap.TryGetValue(itemId, out var parentId) || parentId == null)
+            return "";
+
+        if (!itemsById.TryGetValue(parentId, out var folder))
             return "";
 
         var parentKeys = keychain.Get(parentId);

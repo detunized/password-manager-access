@@ -178,6 +178,12 @@ internal static class Model
 
         [JsonPropertyName("version")]
         public string? Version { get; init; }
+
+        [JsonPropertyName("depth")]
+        public int? Depth { get; init; }
+
+        [JsonPropertyName("deleted_at")]
+        public string? DeletedAt { get; init; }
     }
 
     public record ItemKey
@@ -193,6 +199,9 @@ internal static class Model
 
         [JsonPropertyName("folder_id")]
         public string? FolderId { get; init; }
+
+        [JsonPropertyName("deleted_at")]
+        public string? DeletedAt { get; init; }
 
         // SplitSecret (v1.1.0+): separate key pair for the secret
         [JsonPropertyName("encrypted_secret_private_key")]
