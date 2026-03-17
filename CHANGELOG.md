@@ -1,5 +1,8 @@
 # Changelog
 
+## 31.0.4
+  - No changes to the open source part of the library
+
 ## 31.0.3
   - 1Password: fixed MFA login crashing when the server response is missing dsecret
 
