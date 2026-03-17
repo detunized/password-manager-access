@@ -27,11 +27,12 @@ namespace PasswordManagerAccess.OnePassword
     public static partial class Client
     {
         public const string DefaultDomain = "my.1password.com";
-        public const string ClientName = "1Password CLI";
+        public const string ClientName = "1Password for Mac";
 
-        // TODO: Even though the CLI version doesn't seem to get outdated as quickly as the web one,
+        // TODO: Even though the desktop version doesn't seem to get outdated as quickly as the web one,
         //       it's possible this needs to be updated every now and then. Keep an eye on this.
-        public const string ClientVersion = "2190004";
+        //       This version string is for v8.12.6 released on 10 Mar 2026.
+        public const string ClientVersion = "81206039";
         public const string ClientId = ClientName + "/" + ClientVersion;
 
         public const int MaxOtpAttempts = 3;
