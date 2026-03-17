@@ -1,5 +1,9 @@
 # Changelog
 
+## 32.0.0
+  - NordPass: new module with support for personal and business accounts, browser auth, shared
+    folders, group-shared and single-shared items, nested shared folders
+
 ## 31.0.4
   - No changes to the open source part of the library
 

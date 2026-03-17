@@ -1,5 +1,12 @@
 # Upgrade notes
 
+## To 32.0.0
+
+This version bring the new `NordPass` module. See provided examples for reference:
+`example/NordPass` and `example/NordPassAvalonia`.
+
+The project adds a new dependency `NaCl.Net` (https://www.nuget.org/packages/NaCl.Net/)
+
 ## To 31.0.0
 
 This version brings two incompatible changes:
