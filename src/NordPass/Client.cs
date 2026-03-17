@@ -202,8 +202,8 @@ public static class Client
         foreach (var item in items.Where(i => i.Type == "shared_folder").OrderBy(i => i.Depth ?? 0))
             parentMap[item.ItemId] = ResolveParentFolderId(item, containerIds, orgVaultContainerIds);
 
-        // Process regular items and folders
-        foreach (var item in items.Where(i => i.Type is "item" or "folder"))
+        // Process groups, regular items and folders
+        foreach (var item in items.Where(i => i.Type is "item" or "folder" or "group"))
             parentMap[item.ItemId] = ResolveParentFolderId(item, containerIds, orgVaultContainerIds);
 
         return parentMap;
@@ -278,28 +278,39 @@ public static class Client
         if (keys == null)
             return null;
 
-        var folder = ResolveFolderName(item.ItemId, keychain, itemsById, parentMap);
+        var folder = ResolveFolderPath(item.ItemId, keychain, itemsById, parentMap);
         return DecryptVaultItem(keys, item, folder);
     }
 
-    internal static string ResolveFolderName(
+    internal static string ResolveFolderPath(
         string itemId,
         Keychain keychain,
         Dictionary<string, Model.VaultItem> itemsById,
         Dictionary<string, string?> parentMap
     )
     {
-        if (!parentMap.TryGetValue(itemId, out var parentId) || parentId == null)
-            return "";
+        var parts = new List<string>();
+        var currentId = itemId;
 
-        if (!itemsById.TryGetValue(parentId, out var folder))
-            return "";
+        while (parentMap.TryGetValue(currentId, out var parentId) && parentId != null && itemsById.TryGetValue(parentId, out var folder))
+        {
+            // Skip groups — they are containers, not user-visible folders
+            if (folder.Type == "group")
+            {
+                currentId = parentId;
+                continue;
+            }
 
-        var parentKeys = keychain.Get(parentId);
-        if (parentKeys == null)
-            return "";
+            var parentKeys = keychain.Get(parentId);
+            if (parentKeys == null)
+                break;
 
-        return DecryptFolderName(parentKeys.Regular.Public, parentKeys.Regular.Private, folder);
+            parts.Add(DecryptFolderName(parentKeys.Regular.Public, parentKeys.Regular.Private, folder));
+            currentId = parentId;
+        }
+
+        parts.Reverse();
+        return string.Join("/", parts);
     }
 
     internal static readonly HashSet<string> SupportedItemTypes = ["folder", "shared_folder", "group", "item"];

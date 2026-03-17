@@ -633,9 +633,10 @@ public class ClientTest : TestBase
     {
         // Arrange
         var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-business-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, null);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         var amazon = vault.Accounts.First(a => a.Name == "Amazon");
@@ -654,9 +655,10 @@ public class ClientTest : TestBase
     {
         // Arrange
         var (identityKey, items) = LoadVaultFixture("identities-business", "vault-items-business-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-shared", useSystemJson: true).OrganizationKey;
 
         // Act
-        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, null);
+        var vault = Client.DecryptVault(BusinessMasterPassword, identityKey, items, orgKey);
 
         // Assert
         var github = vault.Accounts.First(a => a.Name == "GitHub");
@@ -829,8 +831,8 @@ public class ClientTest : TestBase
         vault.Accounts.First(a => a.Name == "In Folder1").Folder.ShouldBe("Folder1");
         vault.Accounts.First(a => a.Name == "In Folder2").Folder.ShouldBe("Folder2");
         vault.Accounts.First(a => a.Name == "In Shared1").Folder.ShouldBe("Shared1");
-        vault.Accounts.First(a => a.Name == "In Shared2").Folder.ShouldBe("Shared2");
-        vault.Accounts.First(a => a.Name == "In Shared3").Folder.ShouldBe("Shared3");
+        vault.Accounts.First(a => a.Name == "In Shared2").Folder.ShouldBe("Shared1/Shared2");
+        vault.Accounts.First(a => a.Name == "In Shared3").Folder.ShouldBe("Shared1/Shared2/Shared3");
         vault.Accounts.First(a => a.Name == "In Shared via email").Folder.ShouldBe("Shared via email");
         vault.Accounts.First(a => a.Name == "In Shared via group").Folder.ShouldBe("Shared via group");
         vault.Accounts.First(a => a.Name == "Shared single item (root)").Folder.ShouldBe("");
