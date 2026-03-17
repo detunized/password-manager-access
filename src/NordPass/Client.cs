@@ -459,6 +459,9 @@ public static class Client
             JsonSerializer.Deserialize<Model.DecryptedPassword>(wrapper.Value)
             ?? throw new InternalErrorException("Failed to parse decrypted password value");
 
+        if (parsed.DeletedAt != null)
+            return null;
+
         var secret = parsed.Secret;
         var note = parsed.Note;
         var customFields = parsed.CustomFields;

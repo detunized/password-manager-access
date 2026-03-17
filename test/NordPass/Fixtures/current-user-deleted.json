@@ -1,0 +1,168 @@
+{
+    "uuid": "d85a3b9c-8876-4589-8744-1cd8ac78691a",
+    "services": [
+        {
+            "identifier": "nordpass_business",
+            "expires_at": "2027-03-17 08:41:19",
+            "ignore_expires_at": true
+        }
+    ],
+    "reviewed_platforms": [],
+    "is_first_login": {
+        "global": true
+    },
+    "twofas": [],
+    "email": "lastpass.ruby+17-march-2026-business@gmail.com",
+    "plan": {
+        "identifier": "nordpass_business",
+        "type": "web",
+        "title": "NordPass Business",
+        "description": "NordPass Business plan"
+    },
+    "twofa": null,
+    "trial": null,
+    "can_trial": false,
+    "created_at": "2026-03-17 08:41:18",
+    "organization": {
+        "title": "Test Organization",
+        "uuid": "0faef366-0994-4d6d-b063-45ef44d8f7c3",
+        "tier": "enterprise",
+        "type": "web_trial",
+        "b2b_checkout_uuid": "01f62884-d397-4cd0-8bb3-54849f245a2f",
+        "email_masking": false,
+        "expiration_date": "2026-03-31",
+        "grace_period_end_date": null
+    },
+    "organization_user": {
+        "status": "active",
+        "role": "owner"
+    },
+    "organization_invites": [],
+    "organization_key": {
+        "uuid": "0ba3cb3e-8d7d-4c1c-b939-89b123ad94a5",
+        "organization_uuid": "0faef366-0994-4d6d-b063-45ef44d8f7c3",
+        "encrypted_secret_private_key": "qx3sMOen1zWI1MLNk7OnPSkQupsOajzyPxJGKs7nJVwLE6inkk9bNkbfYDWG5NL5hcTGx42mxGwD6f/AoDa9dK6xjS5k+YG/r/cUyza4Cticg9WbwgzYzsSNf9Me8pQpAjY1+kENQ1F4f5vB08ZllafcuMBu+0A4vHYbxy89Q5BN5qsV5UStlw==",
+        "encrypted_item_private_key": "dL5oQk9RGCnEixtA8BF8DI/vCu7MC649ENp2QojKCROTfMDTFaggaicg9KMMCwBsHeYrnWmKbvklOCRyYP+5qM4Q6Pb0sONPqjhymFdvbIHiFWEzXbMDRTftoaKh/iMCKwaBhDaMmvl1SmpY4J3MZiaCGC5a4k9KOGtG2dPQ/R1S6gpQG2U/AQ==",
+        "secret_public_key": "3sYgXO+jDpuDx9Y1b69y3m0uFIztSAIkYIw1RX5T9oI=",
+        "item_public_key": "nNQHCBrNDgPAjXumAds3F+awgROjgE/pS+IwloezTzU=",
+        "item_secret_signature": "79ZBxuvIChLMYfzDQH3O4m2e3tDGKoKMid6K11mFOc4b5G9rZDR3pSS6AktrxQ3kLfuEZTiMYACiEwGFCIsrCg==",
+        "item_signature": "ekgS9TB+Ywoscj5LK3XGTjDx9me5xDIKgGtX+sw8bch9fPkLEUQsV2/GwJk1jUP22K1XnzC3hCV5u+Ij19R4Ag==",
+        "secret_signature": "FdoxjDtU2IR/9ROhyOLqP9o/cAzWOyR9avDu2Ne7aHeQT5sS+yey6nKZMKBC0awEdveuJD7ApgmKTZjNGO1+DQ==",
+        "encrypted_mfa_private_key": null,
+        "mfa_public_key": null,
+        "mfa_signature": null,
+        "items": [
+            {
+                "item_id": "3650fd56-8531-4737-ab91-eaf156c6ed17",
+                "type": "folder",
+                "public_key": "b9txE1jGVpGodcQh4moiZn+VIXw4Akg5cTfhX1c4ltU=",
+                "secret_public_key": "k5EgZS7NXCFDANwyg6zm3Sf47h7xZgI1J6egEMsTBrE=",
+                "item_type": "shares"
+            },
+            {
+                "item_id": "aacc78f6-694f-4bc8-922a-a6809cca8058",
+                "type": "folder",
+                "public_key": "BT14/CmST6iEcUHu5bN622NHpXm/B2iH5+E+/X6IkQo=",
+                "secret_public_key": "1pTBGFIoe9ZRAdnJV//U6vDKB1SLQdyTk2+AkIT2dUo=",
+                "item_type": "vaults"
+            },
+            {
+                "item_id": "ee6a77f9-f7b0-4a0a-8ddf-fc9dfd763083",
+                "type": "folder",
+                "public_key": "N+XO9FsqEUHrmumKa+7W8XepuPy6WuDKCRzMMauQZL4=",
+                "secret_public_key": "axYjDvytT/Mgg0sMPrGBrRr3k50Idz30n4DkKzhncSQ=",
+                "item_type": "groups"
+            }
+        ]
+    },
+    "organization_settings": [
+        {
+            "key": "whitelisted_domains",
+            "value": "[]"
+        },
+        {
+            "key": "guest_sharing",
+            "value": "false"
+        },
+        {
+            "key": "export_vault",
+            "value": "false"
+        },
+        {
+            "key": "auto_lock",
+            "value": "1 week"
+        },
+        {
+            "key": "global_mfa",
+            "value": "false"
+        },
+        {
+            "key": "totp",
+            "value": "true"
+        },
+        {
+            "key": "persistent_user_session",
+            "value": "false"
+        },
+        {
+            "key": "email_masking",
+            "value": "false"
+        },
+        {
+            "key": "password_health_leaked_passwords",
+            "value": "false"
+        },
+        {
+            "key": "password_policy",
+            "value": "{\"enabled\":true,\"min_length\":20,\"at_least_one_capital_letter_required\":true,\"at_least_one_digit_required\":true,\"at_least_one_symbol_required\":true,\"password_expiration_duration_days\":90}"
+        },
+        {
+            "key": "offline_mode",
+            "value": "off"
+        },
+        {
+            "key": "rooted_devices",
+            "value": "false"
+        },
+        {
+            "key": "auth_session_length_in_seconds",
+            "value": "2592000"
+        },
+        {
+            "key": "sso_unlock",
+            "value": "false"
+        },
+        {
+            "key": "sso_unlock_enforce_biometrics",
+            "value": "false"
+        },
+        {
+            "key": "item_sharing",
+            "value": "true"
+        },
+        {
+            "key": "shared_folder_sharing",
+            "value": "true"
+        }
+    ],
+    "organization_authentication_methods": [
+        {
+            "uuid": "04956f01-45bf-4b90-8213-8524e372eaf4",
+            "type": "password",
+            "status": "active"
+        }
+    ],
+    "first_session_remaining_time": 57924,
+    "onboarding_progress": [
+        "password_added",
+        "credit_card_added",
+        "onboarding_user",
+        "try_another_device",
+        "personal_info_added",
+        "mobile_downloaded"
+    ],
+    "provider": "business_auth",
+    "avatar": null,
+    "last_token_renewed_at": "2026-03-17 14:09:27",
+    "g2_ribbon": true
+}

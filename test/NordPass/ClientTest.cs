@@ -810,6 +810,32 @@ public class ClientTest : TestBase
     }
 
     //
+    // Deleted items
+    //
+
+    [Fact]
+    public void DecryptVault_filters_out_deleted_items()
+    {
+        // Arrange
+        var (identityKey, items) = LoadVaultFixture("identities-deleted", "vault-items-deleted-page-1");
+        var orgKey = ParseFixture<Model.CurrentUserResponse>("current-user-deleted", useSystemJson: true).OrganizationKey;
+
+        // Act
+        var vault = Client.DecryptVault(DeletedMasterPassword, identityKey, items, orgKey);
+
+        // Assert
+        vault.Accounts.Length.ShouldBe(1);
+
+        var loginOne = vault.Accounts[0];
+        loginOne.Name.ShouldBe("Login One");
+        loginOne.Username.ShouldBe("user1");
+        loginOne.Password.ShouldBe("pass1");
+        loginOne.Url.ShouldBe("https://one.example.com");
+        loginOne.Note.ShouldBe("note one");
+        loginOne.Folder.ShouldBe("Test Folder");
+    }
+
+    //
     // Helpers
     //
 
@@ -889,4 +915,7 @@ public class ClientTest : TestBase
     private const string BusinessEmail = "lastpass.ruby+27-february-2026@gmail.com";
     private const string BusinessMasterPassword = "what's a master password?";
     private const string BusinessIdentityId = "014774ba-ebe4-4397-962d-2ea0da8ae41a";
+
+    // Deleted items account
+    private const string DeletedMasterPassword = "what's a master password?";
 }

@@ -1,0 +1,22 @@
+[
+    {
+        "identity_id": "1e9f0cfb-81c2-43b9-99a4-c45b56270a2d",
+        "user_id": 31290380,
+        "has_pending_shares": false,
+        "keys": [
+            {
+                "identity_key_id": "b8062cb9-49e6-48d4-bd75-e4b003e3d8a1",
+                "public_key": "OhnlEodDeYSA58ENSkNRQk2X08GXZ6d87VOF8frRNm0=",
+                "encrypted_private_key": "1OPTNdTLr0T1aQY/u2pSTnLe7EAwiXZAh8oEk71Qnt1/IUaWchSaiDB7vybycKttq7TNooFLMVy7klR36qnOBCGENNLsranmIu7K7X3sf2Bmrm7CgvFSUN81qF3I4vQxK0nKBpwA0Et8RmMcN6cZflJUeG0kCCEyHBRnOg5chxU=",
+                "encrypted_recovery_key": "Cu/EHZr3jZTfrydgZAyOR/9JEMjpLihUjRK7uSuarPHLx2una1ApYZ93/vekr6KeycMipXu+Mynlgn6cAE1LdZtsxoro+mR+ywG1g62JoG/cJJclCkCV/OfINTMApxg9yZUm0VNZAHW0kKChZYnybTfTo9Z8D/8xos370IBAmKU=",
+                "private_signature": "c1eorsmGWDuLPqDz7Q6jw4w218xaqv9ZUb5rf9iSWCgxYbSCkBfVYyDNZ48v5VxQ7LL56FfaeE962jG4l/CXAw==",
+                "recovery_signature": "pJU53G2125u30Y28qWRHTIdaiWcq1SAY5qVpV6Eqi+au98k/Hv9/GZu1XLzOLHpu+2gIyYifqt+vTX19cGiKAg==",
+                "recovery_set_at": "2026-03-17 08:42:57",
+                "recovery_updated_count": 0,
+                "salt": "Zxqa2JhTcGMfhTrvOtOCIA==",
+                "dek_info": "XChaCha20-Poly1305-IETF",
+                "version": "1.0.0"
+            }
+        ]
+    }
+]

@@ -293,6 +293,9 @@ internal static class Model
 
         [JsonPropertyName("custom_fields")]
         public DecryptedCustomField[]? CustomFields { get; init; }
+
+        [JsonPropertyName("deleted_at")]
+        public string? DeletedAt { get; init; }
     }
 
     public record DecryptedCustomField
