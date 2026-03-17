@@ -111,24 +111,24 @@ public class ClientTest : TestBase
         blah.Password.ShouldBe("blah blah");
         blah.Url.ShouldBe("https://blah.com");
         blah.Note.ShouldBe("blah blah blah");
-        blah.Folder.ShouldBe("Foder/with/slashes\\and\\back\\slashes~!@#$%^&*()_` ?");
+        blah.Path.ShouldBe("Foder/with/slashes\\and\\back\\slashes~!@#$%^&*()_` ?");
 
         var minimal = vault.Accounts.First(a => a.Name == "Minimal Entry");
         minimal.Username.ShouldBe("minuser");
         minimal.Password.ShouldBe("minpass123");
         minimal.Url.ShouldBe("https://minimal.example.com");
-        minimal.Folder.ShouldBe("");
+        minimal.Path.ShouldBe("");
 
-        vault.Accounts.First(a => a.Id == "a23b4802-d3d5-4f1c-88d0-a564200aee6d").Folder.ShouldBe("Development");
-        vault.Accounts.First(a => a.Id == "1a1448bf-4ef4-438d-b40e-f1fda760a500").Folder.ShouldBe("Shopping");
-        vault.Accounts.First(a => a.Id == "07f2c7ac-c63d-4b61-a876-91bf14904f49").Folder.ShouldBe("Entertainment");
-        vault.Accounts.First(a => a.Id == "9ec2a9f1-78c0-4bb2-b594-fc9bd14ae928").Folder.ShouldBe("Finance");
+        vault.Accounts.First(a => a.Id == "a23b4802-d3d5-4f1c-88d0-a564200aee6d").Path.ShouldBe("Development");
+        vault.Accounts.First(a => a.Id == "1a1448bf-4ef4-438d-b40e-f1fda760a500").Path.ShouldBe("Shopping");
+        vault.Accounts.First(a => a.Id == "07f2c7ac-c63d-4b61-a876-91bf14904f49").Path.ShouldBe("Entertainment");
+        vault.Accounts.First(a => a.Id == "9ec2a9f1-78c0-4bb2-b594-fc9bd14ae928").Path.ShouldBe("Finance");
 
         // GitHub has additional URLs and custom fields
         var github = vault.Accounts.First(a => a.Name == "GitHub");
         github.Username.ShouldBe("testuser@example.com");
         github.Password.ShouldBe("S3cureP@ss!2024");
-        github.Folder.ShouldBe("Development");
+        github.Path.ShouldBe("Development");
         github.Urls.ShouldBe(["https://github.com/login", "https://gist.github.com", "https://github.com/settings/profile"]);
         github.Url.ShouldBe("https://github.com/login");
         github.CustomFields.Length.ShouldBe(3);
@@ -618,14 +618,14 @@ public class ClientTest : TestBase
         minimal.Username.ShouldBe("minuser");
         minimal.Password.ShouldBe("minpass123");
         minimal.Url.ShouldBe("https://minimal.example.com");
-        minimal.Folder.ShouldBe("");
+        minimal.Path.ShouldBe("");
 
         var blah = vault.Accounts.First(a => a.Name == "Blah!!!");
         blah.Username.ShouldBe("blah");
         blah.Password.ShouldBe("blah blah");
         blah.Url.ShouldBe("https://blah.com");
         blah.Note.ShouldBe("blah blah blah");
-        blah.Folder.ShouldBe("Foder/with/slashes\\and\\back\\slashes~!@#$%^&*()_` ?");
+        blah.Path.ShouldBe("Foder/with/slashes\\and\\back\\slashes~!@#$%^&*()_` ?");
     }
 
     [Fact]
@@ -644,7 +644,7 @@ public class ClientTest : TestBase
         amazon.Password.ShouldBe("Amaz0n$hopping#1");
         amazon.Note.ShouldBe("Personal shopping account");
         amazon.Urls.ShouldBe(["https://www.amazon.com/ap/signin", "https://www.amazon.co.uk", "https://www.amazon.com/orders"]);
-        amazon.Folder.ShouldBe("Shopping");
+        amazon.Path.ShouldBe("Shopping");
         amazon.CustomFields.Length.ShouldBe(2);
         amazon.CustomFields[0].ShouldBe(new CustomField("Prime Member ID", "AMZ-PRIME-4829301"));
         amazon.CustomFields[1].ShouldBe(new CustomField("Membership Renewal", "Sunday, March 15, 2026"));
@@ -665,7 +665,7 @@ public class ClientTest : TestBase
         github.Username.ShouldBe("testuser@example.com");
         github.Password.ShouldBe("S3cureP@ss!2024");
         github.Note.ShouldBe("Work account for development");
-        github.Folder.ShouldBe("Development");
+        github.Path.ShouldBe("Development");
         github.Urls.ShouldBe(["https://github.com/login", "https://gist.github.com", "https://github.com/settings/profile"]);
         github.CustomFields.Length.ShouldBe(3);
         github.CustomFields[0].ShouldBe(new CustomField("Organization", "acme-corp-dev"));
@@ -675,12 +675,12 @@ public class ClientTest : TestBase
         var bank = vault.Accounts.First(a => a.Name == "Bank of Test");
         bank.Password.ShouldBe("B@nk1ng$ecure99!");
         bank.Note.ShouldBe("Main checking account - DO NOT SHARE");
-        bank.Folder.ShouldBe("Finance");
+        bank.Path.ShouldBe("Finance");
 
         var netflix = vault.Accounts.First(a => a.Name == "Netflix");
         netflix.Password.ShouldBe("N3tfl1x&Chill!");
         netflix.Note.ShouldBe("Family plan - 4 screens");
-        netflix.Folder.ShouldBe("Entertainment");
+        netflix.Path.ShouldBe("Entertainment");
     }
 
     [Fact]
@@ -746,10 +746,10 @@ public class ClientTest : TestBase
 
         // Assert
         var sharedBlah = vault.Accounts.First(a => a.Name == "Shared blah");
-        sharedBlah.Folder.ShouldBe("shared-with-27-february-2026");
+        sharedBlah.Path.ShouldBe("shared-with-27-february-2026");
 
         var blahShared = vault.Accounts.First(a => a.Name == "Blah shared");
-        blahShared.Folder.ShouldBe("shared-with-10-march-2026");
+        blahShared.Path.ShouldBe("shared-with-10-march-2026");
     }
 
     [Fact]
@@ -768,7 +768,7 @@ public class ClientTest : TestBase
         groupItem.Password.ShouldBe("blahblah");
         groupItem.Url.ShouldBe("https://blah.com");
         groupItem.Note.ShouldBe("blah blah blah");
-        groupItem.Folder.ShouldBe("shared-with-group-a");
+        groupItem.Path.ShouldBe("shared-with-group-a");
     }
 
     [Fact]
@@ -784,11 +784,11 @@ public class ClientTest : TestBase
         // Assert
         var amazon = vault.Accounts.First(a => a.Name == "Amazon");
         amazon.Password.ShouldBe("Amaz0n$hopping#1");
-        amazon.Folder.ShouldBe("Shopping");
+        amazon.Path.ShouldBe("Shopping");
 
         var github = vault.Accounts.First(a => a.Name == "GitHub");
         github.Password.ShouldBe("S3cureP@ss!2024");
-        github.Folder.ShouldBe("Development");
+        github.Path.ShouldBe("Development");
     }
 
     [Fact]
@@ -827,15 +827,15 @@ public class ClientTest : TestBase
         var vault = Client.DecryptVault(DeletedMasterPassword, identityKey, items, orgKey);
 
         // Assert
-        vault.Accounts.First(a => a.Name == "Root").Folder.ShouldBe("");
-        vault.Accounts.First(a => a.Name == "In Folder1").Folder.ShouldBe("Folder1");
-        vault.Accounts.First(a => a.Name == "In Folder2").Folder.ShouldBe("Folder2");
-        vault.Accounts.First(a => a.Name == "In Shared1").Folder.ShouldBe("Shared1");
-        vault.Accounts.First(a => a.Name == "In Shared2").Folder.ShouldBe("Shared1/Shared2");
-        vault.Accounts.First(a => a.Name == "In Shared3").Folder.ShouldBe("Shared1/Shared2/Shared3");
-        vault.Accounts.First(a => a.Name == "In Shared via email").Folder.ShouldBe("Shared via email");
-        vault.Accounts.First(a => a.Name == "In Shared via group").Folder.ShouldBe("Shared via group");
-        vault.Accounts.First(a => a.Name == "Shared single item (root)").Folder.ShouldBe("");
+        vault.Accounts.First(a => a.Name == "Root").Path.ShouldBe("");
+        vault.Accounts.First(a => a.Name == "In Folder1").Path.ShouldBe("Folder1");
+        vault.Accounts.First(a => a.Name == "In Folder2").Path.ShouldBe("Folder2");
+        vault.Accounts.First(a => a.Name == "In Shared1").Path.ShouldBe("Shared1");
+        vault.Accounts.First(a => a.Name == "In Shared2").Path.ShouldBe("Shared1/Shared2");
+        vault.Accounts.First(a => a.Name == "In Shared3").Path.ShouldBe("Shared1/Shared2/Shared3");
+        vault.Accounts.First(a => a.Name == "In Shared via email").Path.ShouldBe("Shared via email");
+        vault.Accounts.First(a => a.Name == "In Shared via group").Path.ShouldBe("Shared via group");
+        vault.Accounts.First(a => a.Name == "Shared single item (root)").Path.ShouldBe("");
     }
 
     //
@@ -861,7 +861,7 @@ public class ClientTest : TestBase
         loginOne.Password.ShouldBe("pass1");
         loginOne.Url.ShouldBe("https://one.example.com");
         loginOne.Note.ShouldBe("note one");
-        loginOne.Folder.ShouldBe("Test Folder");
+        loginOne.Path.ShouldBe("Test Folder");
     }
 
     //

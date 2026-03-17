@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace PasswordManagerAccess.NordPass;
 
-public record Account(string Id, string Name, string Username, string Password, string[] Urls, string Note, string Folder, CustomField[] CustomFields)
+public record Account(string Id, string Name, string Username, string Password, string[] Urls, string Note, string Path, CustomField[] CustomFields)
 {
     public string Url => Urls.FirstOrDefault() ?? "";
 }

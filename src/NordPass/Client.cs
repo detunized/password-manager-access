@@ -584,7 +584,7 @@ public static class Client
             Password: secret ?? "",
             Urls: urls,
             Note: note ?? "",
-            Folder: folder,
+            Path: folder,
             CustomFields: mappedCustomFields
         );
     }
