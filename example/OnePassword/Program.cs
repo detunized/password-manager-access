@@ -139,6 +139,7 @@ namespace Example
         )
         {
             var device = new AppInfo { Name = "PMA 1Password example", Version = "1.0.0" };
+            var storage = new MultiUserPlainStorage(username);
 
             Session session;
             if (string.IsNullOrEmpty(serviceAccountToken))
@@ -154,7 +155,7 @@ namespace Example
                     },
                     device,
                     new TextUi(totpSecret),
-                    new PlainStorage(),
+                    storage,
                     cancellationToken
                 );
             }

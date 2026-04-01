@@ -119,7 +119,7 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
                 },
                 new AppInfo { Name = "PMA 1Password Avalonia Example", Version = "1.0.0" },
                 this,
-                _storage,
+                new MultiUserPlainStorage(Username, _storage),
                 _loginCancellationTokenSource.Token
             );
 
