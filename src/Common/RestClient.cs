@@ -337,11 +337,11 @@ namespace PasswordManagerAccess.Common
                 // To use on Android add a proxy to the Wi-Fi settings and install the certificate from Charles
 #if MITM_PROXY
                 // Charles Proxy
-                // handler.Proxy = new WebProxy("http://127.0.0.1:8888");
+                handler.Proxy = new WebProxy("http://127.0.0.1:8888");
 
                 // mitmproxy
-                handler.Proxy = new WebProxy("http://127.0.0.1:8080");
-                handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
+                //handler.Proxy = new WebProxy("http://127.0.0.1:8080");
+                //handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
 #endif
             }
 
