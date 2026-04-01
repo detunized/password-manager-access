@@ -11,10 +11,12 @@ namespace PasswordManagerAccess.Example.Common;
 
 // Wraps a storage instance and prepends a username to all keys, so that
 // multiple users can share the same underlying storage file.
-public class MultiUserPlainStorage(IAsyncSecureStorage inner, string username) : IAsyncSecureStorage
+public class MultiUserPlainStorage(string username, IAsyncSecureStorage? inner = null) : IAsyncSecureStorage
 {
-    public Task<string?> LoadString(string name, CancellationToken cancellationToken) => inner.LoadString($"{username}/{name}", cancellationToken);
+    private readonly IAsyncSecureStorage _inner = inner ?? new PlainStorage();
+
+    public Task<string?> LoadString(string name, CancellationToken cancellationToken) => _inner.LoadString($"{username}/{name}", cancellationToken);
 
     public Task StoreString(string name, string? value, CancellationToken cancellationToken) =>
-        inner.StoreString($"{username}/{name}", value, cancellationToken);
+        _inner.StoreString($"{username}/{name}", value, cancellationToken);
 }

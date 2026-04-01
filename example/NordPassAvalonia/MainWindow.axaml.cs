@@ -42,7 +42,7 @@ public partial class MainWindow : Window, IAsyncUi
         {
             using var cts = new CancellationTokenSource();
             var username = UsernameBox.Text ?? "";
-            var storage = new MultiUserPlainStorage(new PlainStorage(), username);
+            var storage = new MultiUserPlainStorage(username);
             var vault = await Client.OpenVault(username, PasswordBox.Text ?? "", this, storage, cts.Token);
 
             StatusText.Text = $"Got {vault.Accounts.Length} accounts";

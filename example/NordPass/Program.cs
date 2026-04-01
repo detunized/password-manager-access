@@ -153,7 +153,7 @@ static class Program
         try
         {
             var cts = new CancellationTokenSource();
-            var storage = new MultiUserPlainStorage(new PlainStorage(), config["username"]);
+            var storage = new MultiUserPlainStorage(config["username"]);
             var vault = await Client
                 .OpenVault(config["username"], config["master-password"], new BrowserUi(), storage, cts.Token)
                 .ConfigureAwait(false);
