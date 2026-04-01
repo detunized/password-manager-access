@@ -14,7 +14,19 @@ public class DuoV4Test
     public void ParseDeviceData_returns_empty_when_methods_is_null()
     {
         // Arrange
-        var data = new R.Data { Phones = [new R.Phone { Id = "0", Name = "phone", Key = "key" }], Methods = null };
+        var data = new R.Data
+        {
+            Phones =
+            [
+                new R.Phone
+                {
+                    Id = "0",
+                    Name = "phone",
+                    Key = "key",
+                },
+            ],
+            Methods = null,
+        };
 
         // Act
         var devices = DuoV4.ParseDeviceData(data);
@@ -57,7 +69,12 @@ public class DuoV4Test
         {
             Phones =
             [
-                new R.Phone { Id = "0", Name = "iPhone", Key = "phone-key" },
+                new R.Phone
+                {
+                    Id = "0",
+                    Name = "iPhone",
+                    Key = "phone-key",
+                },
             ],
             Methods =
             [
@@ -82,7 +99,17 @@ public class DuoV4Test
         // Arrange
         var data = new R.Data
         {
-            Phones = [null, new R.Phone { Id = "0", Name = "iPhone", Key = "phone-key" }, null],
+            Phones =
+            [
+                null,
+                new R.Phone
+                {
+                    Id = "0",
+                    Name = "iPhone",
+                    Key = "phone-key",
+                },
+                null,
+            ],
             Methods = [new R.Method { DeviceKey = "phone-key", Factor = "Duo Push" }],
         };
 
@@ -100,7 +127,15 @@ public class DuoV4Test
         // Arrange
         var data = new R.Data
         {
-            Phones = [new R.Phone { Id = "0", Name = "iPhone", Key = "phone-key" }],
+            Phones =
+            [
+                new R.Phone
+                {
+                    Id = "0",
+                    Name = "iPhone",
+                    Key = "phone-key",
+                },
+            ],
             Methods = [null, new R.Method { DeviceKey = "phone-key", Factor = "Duo Push" }, null],
         };
 
