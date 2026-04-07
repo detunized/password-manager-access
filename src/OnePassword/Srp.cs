@@ -1,28 +1,223 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.OnePassword;
 
 internal static class Srp
 {
-    public static BigInteger GenerateSecretA()
+    public static async Task<AesKey> PerformAndVerifyAsync(
+        Credentials credentials,
+        SrpInfo srpInfo,
+        string keyUuid,
+        string sessionId,
+        RestClient rest,
+        CancellationToken cancellationToken
+    )
+    {
+        var key = await PerformAsync(GenerateSecretA(), credentials, srpInfo, keyUuid, rest, cancellationToken).ConfigureAwait(false);
+        return new AesKey(sessionId, key);
+    }
+
+    //
+    // Internal
+    //
+
+    internal static async Task<byte[]> PerformAsync(
+        BigInteger secretA,
+        Credentials credentials,
+        SrpInfo srpInfo,
+        string keyUuid,
+        RestClient rest,
+        CancellationToken cancellationToken
+    )
+    {
+        var sharedA = ComputeSharedA(secretA);
+        var sharedB = await ExchangeAForBAsync(sharedA, rest, cancellationToken).ConfigureAwait(false);
+        ValidateB(sharedB);
+
+        var sessionKey = ComputeKey(secretA, sharedA, sharedB, credentials.SrpX.DecodeHex());
+        await VerifyKeyAsync(sessionKey, credentials.Username, keyUuid, srpInfo.Salt, sharedA, sharedB, rest, cancellationToken)
+            .ConfigureAwait(false);
+
+        return sessionKey;
+    }
+
+    internal static BigInteger GenerateSecretA()
     {
         return Crypto.RandomBytes(32).ToBigInt();
     }
 
-    public static BigInteger ComputeSharedA(BigInteger secretA)
+    internal static BigInteger ComputeSharedA(BigInteger secretA)
     {
         return SirpG.ModExp(secretA, SirpN);
+    }
+
+    internal static void ValidateB(BigInteger sharedB)
+    {
+        if (sharedB % SirpN == 0)
+            throw new InternalErrorException("Shared B validation failed");
+    }
+
+    internal static async Task<BigInteger> ExchangeAForBAsync(BigInteger sharedA, RestClient rest, CancellationToken cancellationToken)
+    {
+        var response = await rest.PostJsonAsync<Model.AForB>(
+                "v2/auth",
+                new Dictionary<string, object> { ["userA"] = sharedA.ToHex() },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+        if (!response.IsSuccessful)
+            throw new InternalErrorException($"Request to {response.RequestUri} failed");
+
+        return response.Data.B.ToBigInt();
+    }
+
+    internal static byte[] ComputeKey(BigInteger secretA, BigInteger sharedA, BigInteger sharedB, byte[] srpX)
+    {
+        // Always "3509477ea9fca66eadb7cf7b1bd0eb508f54d3989a9c988006a7d0b338374dd2"
+        var gModN = Crypto.Sha256(ToCompatibleByteArray(SirpN).Concat(ModBytes(SirpG, SirpN)).ToArray());
+
+        var aModN = ModBytes(sharedA, SirpN);
+        var bModN = ModBytes(sharedB, SirpN);
+        var abSha256 = Crypto.Sha256(aModN.Concat(bModN).ToArray());
+
+        var x = srpX.ToBigInt();
+        var o = secretA + abSha256.ToBigInt() * x;
+        var c = sharedB - SirpG.ModExp(x, SirpN) * gModN.ToBigInt();
+        var u = c.ModExp(o, SirpN);
+        var key = Crypto.Sha256(u.ToHex());
+        return key;
+    }
+
+    internal static byte[] ModBytes(BigInteger dividend, BigInteger divisor)
+    {
+        var divisorSize = ToCompatibleByteArray(divisor).Length;
+
+        var remainder = BigInteger.Remainder(dividend, divisor);
+        var remainderBytes = ToCompatibleByteArray(remainder);
+        var remainderSize = remainderBytes.Length;
+
+        if (divisorSize == remainderSize)
+            return remainderBytes;
+
+        if (divisorSize < remainderSize)
+            return remainderBytes[^2..]; // Take last two bytes
+
+        // tSize > zSize => pad with zeros to divisorSize
+        return new byte[divisorSize - remainderSize]
+            .Concat(remainderBytes)
+            .ToArray();
+    }
+
+    internal static byte[] ToCompatibleByteArray(BigInteger value)
+    {
+        var bytes = value.ToByteArray().Reverse().ToArray();
+        return bytes.Length > 1 && bytes[0] == 0 ? bytes[1..] : bytes;
+    }
+
+    internal static string CalculateIdentity(string username, string keyUuid)
+    {
+        var s = new OutputSpanStream(stackalloc byte[64]);
+        s.WriteBytes(Crypto.Sha256(keyUuid));
+        s.WriteBytes(Crypto.Sha256(username.ToLowerInvariant().ToBytes()));
+        return Crypto.Sha256(s.Span).ToUrlSafeBase64NoPadding();
+    }
+
+    internal static async Task VerifyKeyAsync(
+        byte[] sessionKey,
+        string username,
+        string keyUuid,
+        byte[] salt,
+        BigInteger sharedA,
+        BigInteger sharedB,
+        RestClient rest,
+        CancellationToken cancellationToken
+    )
+    {
+        var clientHash = CalculateClientHash(sessionKey, username, keyUuid, salt, sharedA, sharedB);
+
+        var confirmKeyResponse = await rest.PostJsonAsync<Model.ServerHash>(
+                "v2/auth/confirm-key",
+                new Dictionary<string, object> { ["clientVerifyHash"] = clientHash.ToUrlSafeBase64NoPadding() },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+        if (!confirmKeyResponse.IsSuccessful)
+            throw new InternalErrorException($"Request to {confirmKeyResponse.RequestUri} failed");
+
+        // TODO: Verify the server hash here. For now, we trust the server.
+    }
+
+    internal static byte[] CalculateClientHash(
+        byte[] sessionKey,
+        string username,
+        string keyUuid,
+        byte[] salt,
+        BigInteger sharedA,
+        BigInteger sharedB
+    )
+    {
+        // Calculate some hashes
+        var sirpN = Crypto.Sha256(ToCompatibleByteArray(SirpN));
+        var sirpG = Crypto.Sha256(ToCompatibleByteArray(SirpG));
+        var identity = Crypto.Sha256(CalculateIdentity(username, keyUuid));
+
+        var clientHash = Rental.With(
+            2048,
+            buffer =>
+            {
+                var s = new OutputSpanStream(buffer);
+
+                // SHA256(SHA256(sirpN) ^ SHA256(sirpG))
+                for (var i = 0; i < 32; i++)
+                    s.WriteByte((byte)(sirpN[i] ^ sirpG[i]));
+
+                s.WriteBytes(identity);
+                s.WriteBytes(salt);
+                s.WriteBytes(ToCompatibleByteArray(sharedA));
+                s.WriteBytes(ToCompatibleByteArray(sharedB));
+                s.WriteBytes(sessionKey);
+
+                return Crypto.Sha256(s.Span[..s.Position]);
+            }
+        );
+        return clientHash;
+    }
+
+    // Derives SRP X from password and account key (used for desktop login where SrpX is not pre-computed)
+    internal static BigInteger ComputeX(Credentials credentials, SrpInfo srpInfo)
+    {
+        var method = srpInfo.SrpMethod;
+        var iterations = srpInfo.Iterations;
+
+        if (iterations == 0)
+            throw new UnsupportedFeatureException("0 iterations is not supported");
+
+        // TODO: Add constants for 1024, 6144 and 8192
+        if (method != "SRPg-4096")
+            throw new UnsupportedFeatureException($"Method '{method}' is not supported");
+
+        var k1 = Util.Hkdf(method: method, ikm: srpInfo.Salt, salt: credentials.Username.ToLowerInvariant().ToBytes());
+        var k2 = Util.Pbes2(method: srpInfo.KeyMethod, password: credentials.Password, salt: k1, iterations: iterations);
+        var x = credentials.ParsedAccountKey.CombineWith(k2);
+
+        return x.ToBigInt();
     }
 
     //
     // Data
     //
 
-    public static readonly BigInteger SirpN = (
+    internal static readonly BigInteger SirpN = (
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD129024E088A67CC74020BBEA63B139B22"
         + "514A08798E3404DDEF9519B3CD3A431B302B0A6DF25F14374FE1356D6D51C245E485B576625E7EC6"
         + "F44C42E9A637ED6B0BFF5CB6F406B7EDEE386BFB5A899FA5AE9F24117C4B1FE649286651ECE45B3D"
@@ -38,11 +233,5 @@ internal static class Srp
         + "93B4EA988D8FDDC186FFB7DC90A6C08F4DF435C934063199FFFFFFFFFFFFFFFF"
     ).ToBigInt();
 
-    public static readonly BigInteger SirpG = new(5);
-
-    public static void ValidateB(BigInteger sharedB)
-    {
-        if (sharedB % Srp.SirpN == 0)
-            throw new InternalErrorException("Shared B validation failed");
-    }
+    internal static readonly BigInteger SirpG = new(5);
 }

@@ -89,8 +89,14 @@ namespace PasswordManagerAccess.OnePassword
                 var sessionRest = MakeRestClient(rest, sessionId: sessionId);
 
                 // Step 2: Perform SRP exchange and verify key
-                var sessionKey = await SrpV2
-                    .PerformAndVerifyAsync(credentials, srpInfo, credentials.ParsedAccountKey.Uuid, sessionId, sessionRest, cancellationToken)
+                var sessionKey = await Srp.PerformAndVerifyAsync(
+                        credentials,
+                        srpInfo,
+                        credentials.ParsedAccountKey.Uuid,
+                        sessionId,
+                        sessionRest,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
 
                 // Step 3: Verify the session with the server
@@ -344,11 +350,17 @@ namespace PasswordManagerAccess.OnePassword
 
             // Step 2: Compute SrpX if not already present (service accounts have it in the token)
             if (credentials.SrpX.IsNullOrEmpty())
-                credentials.SrpX = SrpV1.ComputeX(credentials, srpInfo).ToHex();
+                credentials.SrpX = Srp.ComputeX(credentials, srpInfo).ToHex();
 
             // Step 3: Perform SRP exchange and verify key
-            var sessionKey = await SrpV2
-                .PerformAndVerifyAsync(credentials, srpInfo, credentials.ParsedAccountKey.Uuid, sessionId, sessionRest, cancellationToken)
+            var sessionKey = await Srp.PerformAndVerifyAsync(
+                    credentials,
+                    srpInfo,
+                    credentials.ParsedAccountKey.Uuid,
+                    sessionId,
+                    sessionRest,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
 
             // Assign a request signer now that we have a key.

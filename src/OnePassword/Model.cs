@@ -502,23 +502,10 @@ internal static class Model
     }
 
     //
-    // SrpV1
+    // SRP
     //
 
-    public record AForBv1
-    {
-        [JsonPropertyName("sessionID")]
-        public required string SessionId { get; init; }
-
-        [JsonPropertyName("userB")]
-        public required string B { get; init; }
-    }
-
-    //
-    // SrpV2
-    //
-
-    public record AForBv2
+    public record AForB
     {
         [JsonPropertyName("userB")]
         public required string B { get; init; }
