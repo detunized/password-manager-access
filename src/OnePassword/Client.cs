@@ -34,7 +34,6 @@ namespace PasswordManagerAccess.OnePassword
                 ClientName = "1Password for Mac",
                 ClientVersion = "81208026",
                 UserAgent = "1Password for Mac/81208026",
-                OpUserAgent = "1|M|81208026||||reqwest|0.12.24|MacOSX|26.3.1|aarch64",
             };
 
         internal static readonly ClientIdentity CliIdentity =
@@ -394,12 +393,9 @@ namespace PasswordManagerAccess.OnePassword
             string sessionId = null
         )
         {
-            var headers = new Dictionary<string, string>
-            {
-                ["X-AgileBits-Client"] = identity.ClientId,
-                ["User-Agent"] = identity.UserAgent,
-                ["Op-User-Agent"] = identity.OpUserAgent,
-            };
+            var headers = new Dictionary<string, string> { ["X-AgileBits-Client"] = identity.ClientId, ["User-Agent"] = identity.UserAgent };
+            if (!identity.OpUserAgent.IsNullOrEmpty())
+                headers["Op-User-Agent"] = identity.OpUserAgent;
             if (!sessionId.IsNullOrEmpty())
                 headers["X-AgileBits-Session-ID"] = sessionId;
 
@@ -428,10 +424,9 @@ namespace PasswordManagerAccess.OnePassword
                     new Dictionary<string, object>
                     {
                         ["email"] = credentials.Username,
-                        ["skFormat"] = credentials.ParsedAccountKey.Format,
+                        ["skformat"] = credentials.ParsedAccountKey.Format,
                         ["skid"] = credentials.ParsedAccountKey.Uuid,
                         ["deviceUuid"] = credentials.DeviceUuid,
-                        ["userUuid"] = "",
                     },
                     cancellationToken
                 )

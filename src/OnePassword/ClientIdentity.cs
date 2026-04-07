@@ -11,5 +11,5 @@ internal record ClientIdentity
     public required string ClientVersion { get; init; }
     public string ClientId => $"{ClientName}/{ClientVersion}";
     public required string UserAgent { get; init; }
-    public required string OpUserAgent { get; init; }
+    public string? OpUserAgent { get; init; }
 }
