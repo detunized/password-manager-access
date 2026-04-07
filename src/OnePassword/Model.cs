@@ -594,13 +594,13 @@ internal static class Model
     public record AuthComplete
     {
         [JsonPropertyName("notifier")]
-        public string Notifier { get; init; }
+        public string? Notifier { get; init; }
 
         [JsonPropertyName("accountUuid")]
-        public string AccountUuid { get; init; }
+        public string? AccountUuid { get; init; }
 
         [JsonPropertyName("userUuid")]
-        public string UserUuid { get; init; }
+        public string? UserUuid { get; init; }
 
         [JsonPropertyName("mfa")]
         public MfaInfo? Mfa { get; init; }
