@@ -11,5 +11,9 @@ internal record ClientIdentity
     public required string ClientVersion { get; init; }
     public string ClientId => $"{ClientName}/{ClientVersion}";
     public required string UserAgent { get; init; }
-    public string? OpUserAgent { get; init; }
+
+    // Template for the Op-User-Agent header. Use {0} for the device UUID placeholder.
+    public required string OpUserAgentTemplate { get; init; }
+
+    public string GetOpUserAgent(string deviceUuid) => string.Format(OpUserAgentTemplate, deviceUuid);
 }

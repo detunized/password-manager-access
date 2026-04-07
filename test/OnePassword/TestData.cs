@@ -34,7 +34,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 ClientName = "test-client",
                 ClientVersion = "1000000",
                 UserAgent = "test-agent",
-                OpUserAgent = "test-op-agent",
+                OpUserAgentTemplate = "1|T|1000000|{0}|||test",
             };
 
         public const string SessionId = "TOZVTFIFBZGFDFNE5KSZFY7EZY";
