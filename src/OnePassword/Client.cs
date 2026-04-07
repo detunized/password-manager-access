@@ -27,13 +27,22 @@ namespace PasswordManagerAccess.OnePassword
     public static partial class Client
     {
         public const string DefaultDomain = "my.1password.com";
-        public const string ClientName = "1Password for Mac";
 
         // TODO: Even though the desktop version doesn't seem to get outdated as quickly as the web one,
         //       it's possible this needs to be updated every now and then. Keep an eye on this.
         //       This version string is for v8.12.6 released on 10 Mar 2026.
+        public const string ClientName = "1Password for Mac";
         public const string ClientVersion = "81206039";
-        public const string ClientId = ClientName + "/" + ClientVersion;
+        public const string ClientId = $"{ClientName}/{ClientVersion}";
+
+        // Service accounts must use a CLI-like client identifier, the server rejects
+        // service account requests from desktop client identifiers.
+        internal const string ServiceAccountClientName = "1Password CLI";
+        internal const string ServiceAccountClientVersion = "2330001";
+        internal const string ServiceAccountClientId = $"{ServiceAccountClientName}/{ServiceAccountClientVersion}";
+        internal const string ServiceAccountClientUserAgent = $"{ServiceAccountClientId} (darwin)";
+        internal const string ServiceAccountClientOpUserAgent =
+            $"1|C|{ServiceAccountClientVersion}|w3wqqxmdwllztmjolkmcilwgaa|||net/http|go1.25.7|MacOSX|26.3.1|arm64";
 
         public const int MaxOtpAttempts = 3;
 
@@ -63,16 +72,51 @@ namespace PasswordManagerAccess.OnePassword
 
         // Service account access is intended for the CLI and the automation tools. It's not supposed to have
         // any 2FA used in the flow. Also, we won't need to store anything between the sessions.
+        // Service accounts use POST v3/auth/start instead of GET v2/auth/{username}/...
         public static async Task<Session> LogIn(ServiceAccount serviceAccount, AppInfo app, CancellationToken cancellationToken)
         {
             var credentials = ParseServiceAccountToken(serviceAccount.Token);
-            return await LogIn(credentials, app, new Util.ThrowUi(), new Util.ThrowStorage(), cancellationToken).ConfigureAwait(false);
+
+            var transport = new RestTransport();
+            try
+            {
+                var rest = MakeServiceAccountRestClient(transport, GetApiUrl(credentials.Domain));
+
+                // Step 1: Start a new session via v3/auth/start
+                var (sessionId, srpInfo) = await StartNewSessionV3(credentials, app, rest, cancellationToken).ConfigureAwait(false);
+                var sessionRest = MakeServiceAccountRestClient(rest.Transport, rest.BaseUrl, sessionId: sessionId);
+
+                // Step 2: Perform SRP exchange
+                var sessionKey = await SrpV1.PerformAsync(credentials, srpInfo, sessionId, sessionRest, cancellationToken).ConfigureAwait(false);
+
+                // Step 3: Verify the key with the server
+                var macRest = MakeServiceAccountRestClient(sessionRest.Transport, sessionRest.BaseUrl, new MacRequestSigner(sessionKey), sessionId);
+                await VerifySessionKey(
+                        credentials,
+                        app,
+                        ServiceAccountClientName,
+                        ServiceAccountClientVersion,
+                        ServiceAccountClientUserAgent,
+                        sessionKey,
+                        macRest,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+
+                return new Session(credentials, new Keychain(), sessionKey, macRest);
+            }
+            catch (Exception)
+            {
+                transport.Dispose();
+                throw;
+            }
         }
 
         public static async Task LogOut(Session session, CancellationToken cancellationToken)
         {
             try
             {
+                // TODO: Don't log out for service accounts
                 await LogOut(session.Rest, cancellationToken).ConfigureAwait(false);
             }
             finally
@@ -350,6 +394,25 @@ namespace PasswordManagerAccess.OnePassword
             return new RestClient(transport, baseUrl, signer, headers, useSystemJson: true);
         }
 
+        internal static RestClient MakeServiceAccountRestClient(
+            IRestTransport transport,
+            string baseUrl,
+            IRequestSigner signer = null,
+            string sessionId = null
+        )
+        {
+            var headers = new Dictionary<string, string>
+            {
+                ["X-AgileBits-Client"] = ServiceAccountClientId,
+                ["X-AgileBits-MAC"] = "",
+                ["X-AgileBits-Session-ID"] = sessionId ?? "",
+                ["User-Agent"] = ServiceAccountClientUserAgent,
+                ["Op-User-Agent"] = ServiceAccountClientOpUserAgent,
+            };
+
+            return new RestClient(transport, baseUrl, signer, headers, useSystemJson: true);
+        }
+
         internal static RestClient MakeRestClient(RestClient rest, IRequestSigner signer = null, string sessionId = null) =>
             MakeRestClient(rest.Transport, rest.BaseUrl, signer ?? rest.Signer, sessionId);
 
@@ -402,19 +465,102 @@ namespace PasswordManagerAccess.OnePassword
             return await StartNewSession(credentials, app, rest, cancellationToken).ConfigureAwait(false);
         }
 
-        internal static async Task RegisterDevice(string uuid, AppInfo app, RestClient rest, CancellationToken cancellationToken)
+        // Service accounts use POST v3/auth/start instead of GET v2/auth/{username}/{format}/{uuid}/{deviceUuid}
+        internal static async Task<(string SessionId, SrpInfo SrpInfo)> StartNewSessionV3(
+            Credentials credentials,
+            AppInfo app,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            var response = await rest.PostJsonAsync<Model.NewSession>(
+                    "v3/auth/start",
+                    new Dictionary<string, object>
+                    {
+                        ["email"] = credentials.Username,
+                        ["skFormat"] = credentials.ParsedAccountKey.Format,
+                        ["skid"] = credentials.ParsedAccountKey.Uuid,
+                        ["deviceUuid"] = credentials.DeviceUuid,
+                        ["userUuid"] = "",
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessful)
+                throw MakeError(response);
+
+            var info = response.Data;
+            var status = info.Status;
+
+            switch (status)
+            {
+                case "ok":
+                    if (info.KeyFormat != credentials.ParsedAccountKey.Format || info.KeyUuid != credentials.ParsedAccountKey.Uuid)
+                        throw new BadCredentialsException("The account key is incorrect");
+
+                    var srpInfo = new SrpInfo(
+                        srpMethod: info.Auth!.Method,
+                        keyMethod: info.Auth.Algorithm,
+                        iterations: info.Auth.Iterations,
+                        salt: info.Auth.Salt.Decode64Loose()
+                    );
+
+                    return (info.SessionId, srpInfo);
+
+                case "device-not-registered":
+                    await RegisterDevice(
+                            credentials.DeviceUuid,
+                            app,
+                            ServiceAccountClientName,
+                            ServiceAccountClientVersion,
+                            MakeServiceAccountRestClient(rest.Transport, rest.BaseUrl, sessionId: info.SessionId),
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    break;
+
+                case "device-deleted":
+                    await ReauthorizeDevice(
+                            credentials.DeviceUuid,
+                            app,
+                            MakeServiceAccountRestClient(rest.Transport, rest.BaseUrl, sessionId: info.SessionId),
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    break;
+
+                default:
+                    throw new InternalErrorException($"Failed to start a new session, unsupported response status '{status}'");
+            }
+
+            return await StartNewSessionV3(credentials, app, rest, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal static Task RegisterDevice(string uuid, AppInfo app, RestClient rest, CancellationToken cancellationToken) =>
+            RegisterDevice(uuid, app, ClientName, ClientVersion, rest, cancellationToken);
+
+        internal static async Task RegisterDevice(
+            string uuid,
+            AppInfo app,
+            string clientName,
+            string clientVersion,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
         {
             var response = await rest.PostJsonAsync<Model.SuccessStatus>(
                     "v1/device",
                     new Dictionary<string, object>
                     {
                         ["uuid"] = uuid,
-                        ["clientName"] = ClientName,
-                        ["clientVersion"] = ClientVersion,
-                        ["osName"] = GetOsName(),
-                        ["osVersion"] = "", // TODO: It's not so trivial to detect the proper OS version in .NET. Look into that!
+                        ["clientName"] = clientName,
+                        ["clientVersion"] = clientVersion,
                         ["name"] = app.Name,
                         ["model"] = app.Version,
+                        ["osName"] = GetOsName(),
+                        ["osVersion"] = "", // TODO: It's not so trivial to detect the proper OS version in .NET. Look into that!
+                        ["userAgent"] = ServiceAccountClientUserAgent, // TODO: This is hardcoded for service accounts, make sure the desktop get a correct treatment.
                     },
                     cancellationToken
                 )
@@ -448,9 +594,20 @@ namespace PasswordManagerAccess.OnePassword
 
         internal readonly record struct VerifyResult(VerifyStatus Status, SecondFactor[] Factors);
 
+        internal static Task<VerifyResult> VerifySessionKey(
+            Credentials credentials,
+            AppInfo app,
+            AesKey sessionKey,
+            RestClient rest,
+            CancellationToken cancellationToken
+        ) => VerifySessionKey(credentials, app, ClientName, ClientVersion, "", sessionKey, rest, cancellationToken);
+
         internal static async Task<VerifyResult> VerifySessionKey(
             Credentials credentials,
             AppInfo app,
+            string clientName,
+            string clientVersion,
+            string userAgent,
             AesKey sessionKey,
             RestClient rest,
             CancellationToken cancellationToken
@@ -462,20 +619,20 @@ namespace PasswordManagerAccess.OnePassword
                     {
                         ["sessionID"] = sessionKey.Id,
                         ["clientVerifyHash"] = Util.CalculateClientHash(credentials.ParsedAccountKey.Uuid, sessionKey.Id),
-                        ["client"] = ClientId,
+                        ["client"] = $"{clientName}/{clientVersion}",
                         ["device"] = new Dictionary<string, string>
                         {
                             ["uuid"] = credentials.DeviceUuid,
-                            ["clientName"] = ClientName,
-                            ["clientVersion"] = ClientVersion,
+                            ["clientName"] = clientName,
+                            ["clientVersion"] = clientVersion,
                             ["name"] = app.Name,
                             ["model"] = app.Version,
                             ["osName"] = GetOsName(),
                             // TODO: It's not so trivial to detect the proper OS version in .NET. Look into that!
                             ["osVersion"] = "",
-                            // TODO: The browser uses a user agent string here. We need to figure out what CLI sends.
-                            //       This is not trivial at all because of the E2E encryption.
-                            ["userAgent"] = "",
+                            // TODO: For the desktop client the userAgent value needs to be figured out.
+                            //       The verify body is E2E encrypted so it's not trivial to see what the browser sends.
+                            ["userAgent"] = userAgent,
                         },
                     },
                     sessionKey,
