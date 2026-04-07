@@ -214,22 +214,6 @@ internal static class Model
         public required string D { get; init; }
     }
 
-    public record VerifyKey
-    {
-        [JsonPropertyName("accountUuid")]
-        public required string AccountId { get; init; }
-
-        [JsonPropertyName("userUuid")]
-        public required string UserId { get; init; }
-
-        [JsonPropertyName("serverVerifyHash")]
-        public required string ServerHash { get; init; }
-
-        // Optional, as it's only present if MFA is enabled
-        [JsonPropertyName("mfa")]
-        public MfaInfo? Mfa { get; init; }
-    }
-
     // All fields are optional, as it's essentially a union type
     public record MfaInfo
     {
@@ -610,12 +594,15 @@ internal static class Model
     public record AuthComplete
     {
         [JsonPropertyName("notifier")]
-        public required string Notifier { get; init; }
+        public string Notifier { get; init; }
 
         [JsonPropertyName("accountUuid")]
-        public required string AccountUuid { get; init; }
+        public string AccountUuid { get; init; }
 
         [JsonPropertyName("userUuid")]
-        public required string UserUuid { get; init; }
+        public string UserUuid { get; init; }
+
+        [JsonPropertyName("mfa")]
+        public MfaInfo? Mfa { get; init; }
     }
 }
