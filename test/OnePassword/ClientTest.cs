@@ -144,10 +144,16 @@ namespace PasswordManagerAccess.Test.OnePassword
         public async Task StartNewSession_returns_session_on_ok()
         {
             // Arrange
-            var flow = new RestFlow { UseSystemJson = true }.Get(GetFixture("start-new-session-response"));
+            var flow = new RestFlow { UseSystemJson = true }.Post(GetFixture("start-new-session-response"));
 
             // Act
-            var (sessionId, srpInfo) = await Client.StartNewSession(TestData.Credentials, TestData.AppInfo, flow, CancellationToken.None);
+            var (sessionId, srpInfo) = await Client.StartNewSession(
+                TestData.Credentials,
+                TestData.AppInfo,
+                TestData.Identity,
+                flow,
+                CancellationToken.None
+            );
 
             // Assert
             sessionId.ShouldBe(TestData.SessionId);
@@ -158,26 +164,26 @@ namespace PasswordManagerAccess.Test.OnePassword
         }
 
         [Fact]
-        public async Task StartNewSession_makes_GET_request_to_specific_url()
+        public async Task StartNewSession_makes_POST_request_to_v3_auth_start()
         {
             // Arrange
             var flow = new RestFlow { UseSystemJson = true }
-                .Get(GetFixture("start-new-session-response"))
-                .ExpectUrl("1password.com/api/v2/auth")
+                .Post(GetFixture("start-new-session-response"))
+                .ExpectUrl("1password.com/api/v3/auth/start")
                 .ToRestClient(ApiUrl);
 
             // Act/Assert
-            await Client.StartNewSession(TestData.Credentials, TestData.AppInfo, flow, CancellationToken.None);
+            await Client.StartNewSession(TestData.Credentials, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
         }
 
         [Fact]
         public async Task StartNewSession_throws_on_unknown_status()
         {
             // Arrange
-            var flow = new RestFlow { UseSystemJson = true }.Get("""{"status": "unknown", "sessionID": "blah"}""");
+            var flow = new RestFlow { UseSystemJson = true }.Post("""{"status": "unknown", "sessionID": "blah"}""");
 
             // Act later
-            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, flow, CancellationToken.None);
+            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<InternalErrorException>();
@@ -189,10 +195,10 @@ namespace PasswordManagerAccess.Test.OnePassword
         {
             // Arrange
             var error = new HttpRequestException("Network error");
-            var flow = new RestFlow { UseSystemJson = true }.Get(error);
+            var flow = new RestFlow { UseSystemJson = true }.Post(error);
 
             // Act later
-            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, flow, CancellationToken.None);
+            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<NetworkErrorException>();
@@ -203,10 +209,10 @@ namespace PasswordManagerAccess.Test.OnePassword
         public async Task StartNewSession_throws_on_invalid_json()
         {
             // Arrange
-            var flow = new RestFlow { UseSystemJson = true }.Get("""{"reason": "deprecated"}""", HttpStatusCode.Forbidden);
+            var flow = new RestFlow { UseSystemJson = true }.Post("""{"reason": "deprecated"}""", HttpStatusCode.Forbidden);
 
             // Act later
-            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, flow, CancellationToken.None);
+            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<InternalErrorException>();
@@ -217,10 +223,10 @@ namespace PasswordManagerAccess.Test.OnePassword
         public async Task StartNewSession_reports_failure_reason()
         {
             // Arrange
-            var flow = new RestFlow { UseSystemJson = true }.Get("} invalid json {");
+            var flow = new RestFlow { UseSystemJson = true }.Post("} invalid json {");
 
             // Act later
-            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, flow, CancellationToken.None);
+            var act = () => Client.StartNewSession(TestData.Credentials, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<InternalErrorException>();
@@ -234,7 +240,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post("""{"success": 1}""");
 
             // Act/Assert
-            await Client.RegisterDevice(TestData.DeviceUuid, TestData.AppInfo, flow, CancellationToken.None);
+            await Client.RegisterDevice(TestData.DeviceUuid, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
         }
 
         [Fact]
@@ -247,7 +253,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 .ToRestClient(ApiUrl);
 
             // Act/Assert
-            await Client.RegisterDevice(TestData.DeviceUuid, TestData.AppInfo, flow, CancellationToken.None);
+            await Client.RegisterDevice(TestData.DeviceUuid, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
         }
 
         [Fact]
@@ -257,7 +263,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post("""{"success": 0}""");
 
             // Act later
-            var act = () => Client.RegisterDevice(TestData.DeviceUuid, TestData.AppInfo, flow, CancellationToken.None);
+            var act = () => Client.RegisterDevice(TestData.DeviceUuid, TestData.AppInfo, TestData.Identity, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<InternalErrorException>();
@@ -308,23 +314,37 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post(EncryptFixture("verify-key-response"));
 
             // Act
-            var result = await Client.VerifySessionKey(TestData.Credentials, TestData.AppInfo, TestData.SessionKey, flow, CancellationToken.None);
+            var result = await Client.VerifySessionKey(
+                TestData.Credentials,
+                TestData.AppInfo,
+                TestData.Identity,
+                TestData.SessionKey,
+                flow,
+                CancellationToken.None
+            );
 
             // Assert
             result.Status.ShouldBe(Client.VerifyStatus.Success);
         }
 
         [Fact]
-        public async Task VerifySessionKey_makes_POST_request_to_specific_url()
+        public async Task VerifySessionKey_makes_POST_request_to_v2_auth_complete()
         {
             // Arrange
             var flow = new RestFlow { UseSystemJson = true }
                 .Post(EncryptFixture("verify-key-response"))
-                .ExpectUrl("1password.com/api/v2/auth/verify")
+                .ExpectUrl("1password.com/api/v2/auth/complete")
                 .ToRestClient(ApiUrl);
 
             // Act/Assert
-            await Client.VerifySessionKey(TestData.Credentials, TestData.AppInfo, TestData.SessionKey, flow, CancellationToken.None);
+            await Client.VerifySessionKey(
+                TestData.Credentials,
+                TestData.AppInfo,
+                TestData.Identity,
+                TestData.SessionKey,
+                flow,
+                CancellationToken.None
+            );
         }
 
         [Fact]
@@ -334,7 +354,14 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post(EncryptFixture("verify-key-response-mfa"));
 
             // Act
-            var result = await Client.VerifySessionKey(TestData.Credentials, TestData.AppInfo, TestData.SessionKey, flow, CancellationToken.None);
+            var result = await Client.VerifySessionKey(
+                TestData.Credentials,
+                TestData.AppInfo,
+                TestData.Identity,
+                TestData.SessionKey,
+                flow,
+                CancellationToken.None
+            );
 
             // Assert
             result.Factors.Length.ShouldBe(3);
@@ -347,7 +374,8 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post(EncryptFixture("no-auth-response"));
 
             // Act later
-            var act = () => Client.VerifySessionKey(TestData.Credentials, TestData.AppInfo, TestData.SessionKey, flow, CancellationToken.None);
+            var act = () =>
+                Client.VerifySessionKey(TestData.Credentials, TestData.AppInfo, TestData.Identity, TestData.SessionKey, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<BadCredentialsException>();
@@ -924,7 +952,7 @@ namespace PasswordManagerAccess.Test.OnePassword
         public void MakeRestClient_sets_base_url()
         {
             // Arrange
-            var rest = Client.MakeRestClient(null, "https://base.url");
+            var rest = Client.MakeRestClient(null, "https://base.url", TestData.Identity);
 
             // Assert
             rest.BaseUrl.ShouldBe("https://base.url");

@@ -28,6 +28,15 @@ namespace PasswordManagerAccess.Test.OnePassword
 
         public static readonly AppInfo AppInfo = new AppInfo { Name = AppName, Version = AppVersion };
 
+        public static readonly ClientIdentity Identity =
+            new()
+            {
+                ClientName = "test-client",
+                ClientVersion = "1000000",
+                UserAgent = "test-agent",
+                OpUserAgent = "test-op-agent",
+            };
+
         public const string SessionId = "TOZVTFIFBZGFDFNE5KSZFY7EZY";
 
         public static readonly SrpInfo SrpInfo = new SrpInfo(
