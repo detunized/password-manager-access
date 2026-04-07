@@ -12,7 +12,7 @@ namespace PasswordManagerAccess.OnePassword;
 
 internal static class Srp
 {
-    public static async Task<AesKey> PerformAndVerifyAsync(
+    public static async Task<AesKey> PerformAndVerify(
         Credentials credentials,
         SrpInfo srpInfo,
         string keyUuid,
@@ -21,7 +21,7 @@ internal static class Srp
         CancellationToken cancellationToken
     )
     {
-        var key = await PerformAsync(GenerateSecretA(), credentials, srpInfo, keyUuid, rest, cancellationToken).ConfigureAwait(false);
+        var key = await Perform(GenerateSecretA(), credentials, srpInfo, keyUuid, rest, cancellationToken).ConfigureAwait(false);
         return new AesKey(sessionId, key);
     }
 
@@ -29,7 +29,7 @@ internal static class Srp
     // Internal
     //
 
-    internal static async Task<byte[]> PerformAsync(
+    internal static async Task<byte[]> Perform(
         BigInteger secretA,
         Credentials credentials,
         SrpInfo srpInfo,
@@ -39,12 +39,11 @@ internal static class Srp
     )
     {
         var sharedA = ComputeSharedA(secretA);
-        var sharedB = await ExchangeAForBAsync(sharedA, rest, cancellationToken).ConfigureAwait(false);
+        var sharedB = await ExchangeAForB(sharedA, rest, cancellationToken).ConfigureAwait(false);
         ValidateB(sharedB);
 
         var sessionKey = ComputeKey(secretA, sharedA, sharedB, credentials.SrpX.DecodeHex());
-        await VerifyKeyAsync(sessionKey, credentials.Username, keyUuid, srpInfo.Salt, sharedA, sharedB, rest, cancellationToken)
-            .ConfigureAwait(false);
+        await VerifyKey(sessionKey, credentials.Username, keyUuid, srpInfo.Salt, sharedA, sharedB, rest, cancellationToken).ConfigureAwait(false);
 
         return sessionKey;
     }
@@ -65,7 +64,7 @@ internal static class Srp
             throw new InternalErrorException("Shared B validation failed");
     }
 
-    internal static async Task<BigInteger> ExchangeAForBAsync(BigInteger sharedA, RestClient rest, CancellationToken cancellationToken)
+    internal static async Task<BigInteger> ExchangeAForB(BigInteger sharedA, RestClient rest, CancellationToken cancellationToken)
     {
         var response = await rest.PostJsonAsync<Model.AForB>(
                 "v2/auth",
@@ -131,7 +130,7 @@ internal static class Srp
         return Crypto.Sha256(s.Span).ToUrlSafeBase64NoPadding();
     }
 
-    internal static async Task VerifyKeyAsync(
+    internal static async Task VerifyKey(
         byte[] sessionKey,
         string username,
         string keyUuid,

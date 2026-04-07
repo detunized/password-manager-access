@@ -89,7 +89,7 @@ namespace PasswordManagerAccess.OnePassword
                 var sessionRest = MakeRestClient(rest, sessionId: sessionId);
 
                 // Step 2: Perform SRP exchange and verify key
-                var sessionKey = await Srp.PerformAndVerifyAsync(
+                var sessionKey = await Srp.PerformAndVerify(
                         credentials,
                         srpInfo,
                         credentials.ParsedAccountKey.Uuid,
@@ -353,7 +353,7 @@ namespace PasswordManagerAccess.OnePassword
                 credentials.SrpX = Srp.ComputeX(credentials, srpInfo).ToHex();
 
             // Step 3: Perform SRP exchange and verify key
-            var sessionKey = await Srp.PerformAndVerifyAsync(
+            var sessionKey = await Srp.PerformAndVerify(
                     credentials,
                     srpInfo,
                     credentials.ParsedAccountKey.Uuid,
