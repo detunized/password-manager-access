@@ -111,11 +111,11 @@ namespace Example
             try
             {
                 await DumpAllVaults(
-                    config["username"],
+                    config.GetValueOrDefault("username", ""),
                     config.GetValueOrDefault("password", ""),
                     config.GetValueOrDefault("account-key", ""),
                     config.GetValueOrDefault("domain", ""),
-                    config["device-id"],
+                    config.GetValueOrDefault("device-id", ""),
                     config.GetValueOrDefault("service-account-token", ""),
                     totpSecret,
                     cts.Token
@@ -139,10 +139,18 @@ namespace Example
         )
         {
             var device = new AppInfo { Name = "PMA 1Password example", Version = "1.0.0" };
-            var storage = new MultiUserPlainStorage(username);
+            var storage = string.IsNullOrEmpty(username) ? null : new MultiUserPlainStorage(username);
 
             Session session;
-            if (string.IsNullOrEmpty(serviceAccountToken))
+            if (!string.IsNullOrEmpty(serviceAccountToken))
+            {
+                session = await Client.LogIn(new ServiceAccount { Token = serviceAccountToken }, device, cancellationToken);
+            }
+            else if (string.IsNullOrEmpty(username))
+            {
+                throw new InvalidOperationException("Username is required for non-service-account login");
+            }
+            else
             {
                 session = await Client.LogIn(
                     new Credentials
@@ -155,13 +163,9 @@ namespace Example
                     },
                     device,
                     new TextUi(totpSecret),
-                    storage,
+                    storage!,
                     cancellationToken
                 );
-            }
-            else
-            {
-                session = await Client.LogIn(new ServiceAccount { Token = serviceAccountToken }, device, cancellationToken);
             }
 
             // Enable this to get a single item from a vault
