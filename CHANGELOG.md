@@ -1,5 +1,10 @@
 # Changelog
 
+## 32.1.0
+  - 1Password: fixed a service account access issue (error code 101 "Operation is not permitted")
+  - 1Password: upgraded the protocol to use newer 'v3/auth/start' endpoint and SRPv2 on all paths
+  - 1Password: the library now chooses to impersonate a desktop or a CLI client based on the auth mode
+
 ## 32.0.0
   - NordPass: new module with support for personal and business accounts, browser auth, shared
     folders, group-shared and single-shared items, nested shared folders
