@@ -17,3 +17,5 @@ internal record ClientIdentity
 
     public string GetOpUserAgent(string deviceUuid) => string.Format(OpUserAgentTemplate, deviceUuid);
 }
+
+internal record ClientInfo(ClientIdentity Identity, AppInfo App);

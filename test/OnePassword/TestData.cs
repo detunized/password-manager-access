@@ -37,6 +37,8 @@ namespace PasswordManagerAccess.Test.OnePassword
                 OpUserAgentTemplate = "1|T|1000000|{0}|||test",
             };
 
+        public static readonly ClientInfo ClientInfo = new(Identity, AppInfo);
+
         public const string SessionId = "TOZVTFIFBZGFDFNE5KSZFY7EZY";
 
         public static readonly SrpInfo SrpInfo = new SrpInfo(

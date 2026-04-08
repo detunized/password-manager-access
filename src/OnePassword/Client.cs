@@ -81,10 +81,11 @@ namespace PasswordManagerAccess.OnePassword
             var transport = new RestTransport();
             try
             {
-                var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), CliIdentity, credentials.DeviceUuid);
+                var clientInfo = new ClientInfo(CliIdentity, app);
+                var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo.Identity, credentials.DeviceUuid);
 
                 // Step 1: Start a new session via v3/auth/start
-                var (sessionId, srpInfo) = await StartNewSession(credentials, app, CliIdentity, rest, cancellationToken).ConfigureAwait(false);
+                var (sessionId, srpInfo) = await StartNewSession(credentials, clientInfo, rest, cancellationToken).ConfigureAwait(false);
                 var sessionRest = MakeRestClient(rest, sessionId: sessionId);
 
                 // Step 2: Perform SRP exchange and verify key
@@ -100,7 +101,7 @@ namespace PasswordManagerAccess.OnePassword
 
                 // Step 3: Verify the session with the server
                 var macRest = MakeRestClient(sessionRest, new MacRequestSigner(sessionKey), sessionId);
-                await VerifySessionKey(credentials, app, CliIdentity, sessionKey, macRest, cancellationToken).ConfigureAwait(false);
+                await VerifySessionKey(credentials, clientInfo, sessionKey, macRest, cancellationToken).ConfigureAwait(false);
 
                 return new Session(credentials, new Keychain(), sessionKey, macRest);
             }
@@ -214,9 +215,9 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
-            var identity = DesktopIdentity;
-            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), identity, credentials.DeviceUuid);
-            return await LogIn(credentials, app, identity, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+            var clientInfo = new ClientInfo(DesktopIdentity, app);
+            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo.Identity, credentials.DeviceUuid);
+            return await LogIn(credentials, clientInfo, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }
 
         internal static Credentials ParseServiceAccountToken(string token)
@@ -293,8 +294,7 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static async Task<Session> LogIn(
             Credentials credentials,
-            AppInfo app,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -307,7 +307,7 @@ namespace PasswordManagerAccess.OnePassword
             {
                 try
                 {
-                    var result = await LoginAttempt(attempt, credentials, app, identity, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                    var result = await LoginAttempt(attempt, credentials, clientInfo, ui, storage, rest, cancellationToken).ConfigureAwait(false);
                     switch (result.Value)
                     {
                         case Session session:
@@ -335,8 +335,7 @@ namespace PasswordManagerAccess.OnePassword
         private static async Task<OneOf<Session, MfaRetry>> LoginAttempt(
             int attempt,
             Credentials credentials,
-            AppInfo app,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -344,7 +343,7 @@ namespace PasswordManagerAccess.OnePassword
         )
         {
             // Step 1: Request to initiate a new session
-            var (sessionId, srpInfo) = await StartNewSession(credentials, app, identity, rest, cancellationToken).ConfigureAwait(false);
+            var (sessionId, srpInfo) = await StartNewSession(credentials, clientInfo, rest, cancellationToken).ConfigureAwait(false);
 
             // After a new session has been initiated, all the subsequent requests must be
             // signed with the session ID.
@@ -370,7 +369,7 @@ namespace PasswordManagerAccess.OnePassword
             var macRest = MakeRestClient(sessionRest, new MacRequestSigner(sessionKey), sessionId);
 
             // Step 4: Verify the key with the server
-            var verifiedOrMfa = await VerifySessionKey(credentials, app, identity, sessionKey, macRest, cancellationToken).ConfigureAwait(false);
+            var verifiedOrMfa = await VerifySessionKey(credentials, clientInfo, sessionKey, macRest, cancellationToken).ConfigureAwait(false);
 
             // Step 4: Submit 2FA code if needed
             if (verifiedOrMfa.Status == VerifyStatus.SecondFactorRequired)
@@ -379,7 +378,7 @@ namespace PasswordManagerAccess.OnePassword
                         attempt,
                         verifiedOrMfa.Factors,
                         credentials,
-                        identity,
+                        clientInfo,
                         sessionKey,
                         ui,
                         storage,
@@ -432,8 +431,7 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static async Task<(string SessionId, SrpInfo SrpInfo)> StartNewSession(
             Credentials credentials,
-            AppInfo app,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             RestClient rest,
             CancellationToken cancellationToken
         )
@@ -475,14 +473,14 @@ namespace PasswordManagerAccess.OnePassword
                 case "device-not-registered":
                 {
                     var sessionRest = MakeRestClient(rest, sessionId: info.SessionId);
-                    await RegisterDevice(credentials.DeviceUuid, app, identity, sessionRest, cancellationToken).ConfigureAwait(false);
+                    await RegisterDevice(credentials.DeviceUuid, clientInfo, sessionRest, cancellationToken).ConfigureAwait(false);
                     break;
                 }
 
                 case "device-deleted":
                 {
                     var sessionRest = MakeRestClient(rest, sessionId: info.SessionId);
-                    await ReauthorizeDevice(credentials.DeviceUuid, app, sessionRest, cancellationToken).ConfigureAwait(false);
+                    await ReauthorizeDevice(credentials.DeviceUuid, clientInfo, sessionRest, cancellationToken).ConfigureAwait(false);
                     break;
                 }
 
@@ -490,29 +488,23 @@ namespace PasswordManagerAccess.OnePassword
                     throw new InternalErrorException($"Failed to start a new session, unsupported response status '{status}'");
             }
 
-            return await StartNewSession(credentials, app, identity, rest, cancellationToken).ConfigureAwait(false);
+            return await StartNewSession(credentials, clientInfo, rest, cancellationToken).ConfigureAwait(false);
         }
 
-        internal static async Task RegisterDevice(
-            string uuid,
-            AppInfo app,
-            ClientIdentity identity,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
+        internal static async Task RegisterDevice(string uuid, ClientInfo clientInfo, RestClient rest, CancellationToken cancellationToken)
         {
             var response = await rest.PostJsonAsync<Model.SuccessStatus>(
                     "v1/device",
                     new Dictionary<string, object>
                     {
                         ["uuid"] = uuid,
-                        ["clientName"] = identity.ClientName,
-                        ["clientVersion"] = identity.ClientVersion,
-                        ["name"] = app.Name,
-                        ["model"] = app.Version,
+                        ["clientName"] = clientInfo.Identity.ClientName,
+                        ["clientVersion"] = clientInfo.Identity.ClientVersion,
+                        ["name"] = clientInfo.App.Name,
+                        ["model"] = clientInfo.App.Version,
                         ["osName"] = GetOsName(),
                         ["osVersion"] = "",
-                        ["userAgent"] = identity.UserAgent,
+                        ["userAgent"] = clientInfo.Identity.UserAgent,
                     },
                     cancellationToken
                 )
@@ -525,7 +517,7 @@ namespace PasswordManagerAccess.OnePassword
                 throw new InternalErrorException($"Failed to register the device '{uuid}'");
         }
 
-        internal static async Task ReauthorizeDevice(string uuid, AppInfo app, RestClient rest, CancellationToken cancellationToken)
+        internal static async Task ReauthorizeDevice(string uuid, ClientInfo clientInfo, RestClient rest, CancellationToken cancellationToken)
         {
             var response = await rest.PutAsync<Model.SuccessStatus>($"v1/device/{uuid}/reauthorize", cancellationToken).ConfigureAwait(false);
 
@@ -548,8 +540,7 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static async Task<VerifyResult> VerifySessionKey(
             Credentials credentials,
-            AppInfo app,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             AesKey sessionKey,
             RestClient rest,
             CancellationToken cancellationToken
@@ -559,17 +550,17 @@ namespace PasswordManagerAccess.OnePassword
                     "v2/auth/complete",
                     new Dictionary<string, object>
                     {
-                        ["client"] = identity.ClientId,
+                        ["client"] = clientInfo.Identity.ClientId,
                         ["device"] = new Dictionary<string, string>
                         {
                             ["uuid"] = credentials.DeviceUuid,
-                            ["clientName"] = identity.ClientName,
-                            ["clientVersion"] = identity.ClientVersion,
-                            ["name"] = app.Name,
-                            ["model"] = app.Version,
+                            ["clientName"] = clientInfo.Identity.ClientName,
+                            ["clientVersion"] = clientInfo.Identity.ClientVersion,
+                            ["name"] = clientInfo.App.Name,
+                            ["model"] = clientInfo.App.Version,
                             ["osName"] = GetOsName(),
                             ["osVersion"] = "",
-                            ["userAgent"] = identity.UserAgent,
+                            ["userAgent"] = clientInfo.Identity.UserAgent,
                         },
                     },
                     sessionKey,
@@ -620,7 +611,7 @@ namespace PasswordManagerAccess.OnePassword
             int attempt,
             SecondFactor[] factors,
             Credentials credentials,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             AesKey sessionKey,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
@@ -630,7 +621,7 @@ namespace PasswordManagerAccess.OnePassword
         {
             // Try "remember me" first. It's possible the server didn't allow it, or
             // we don't have a valid token stored from one of the previous sessions.
-            var rememberMeResult = await TrySubmitRememberMeToken(factors, identity, sessionKey, storage, rest, cancellationToken)
+            var rememberMeResult = await TrySubmitRememberMeToken(factors, clientInfo, sessionKey, storage, rest, cancellationToken)
                 .ConfigureAwait(false);
             switch (rememberMeResult)
             {
@@ -665,7 +656,7 @@ namespace PasswordManagerAccess.OnePassword
                 switch (result.Value)
                 {
                     case SecondFactorResult secondFactorResult:
-                        var token = await SubmitSecondFactorResult(factor.Method, secondFactorResult, identity, sessionKey, rest, cancellationToken)
+                        var token = await SubmitSecondFactorResult(factor.Method, secondFactorResult, clientInfo, sessionKey, rest, cancellationToken)
                             .ConfigureAwait(false);
 
                         // Store the token with the application. Next time we're not going to need to enter any passcodes.
@@ -696,7 +687,7 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static async Task<RememberMeResult> TrySubmitRememberMeToken(
             SecondFactor[] factors,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             AesKey sessionKey,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -717,7 +708,7 @@ namespace PasswordManagerAccess.OnePassword
 
             try
             {
-                await SubmitSecondFactorResult(MfaMethod.RememberMeToken, result, identity, sessionKey, rest, cancellationToken)
+                await SubmitSecondFactorResult(MfaMethod.RememberMeToken, result, clientInfo, sessionKey, rest, cancellationToken)
                     .ConfigureAwait(false);
                 return RememberMeResult.Success;
             }
@@ -905,7 +896,7 @@ namespace PasswordManagerAccess.OnePassword
         internal static async Task<string> SubmitSecondFactorResult(
             MfaMethod factor,
             SecondFactorResult result,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             AesKey sessionKey,
             RestClient rest,
             CancellationToken cancellationToken
@@ -932,7 +923,7 @@ namespace PasswordManagerAccess.OnePassword
                         new Dictionary<string, object>
                         {
                             ["sessionID"] = sessionKey.Id,
-                            ["client"] = identity.ClientId,
+                            ["client"] = clientInfo.Identity.ClientId,
                             [key] = result.Parameters,
                         },
                         sessionKey,
