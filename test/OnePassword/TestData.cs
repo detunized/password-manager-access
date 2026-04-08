@@ -34,7 +34,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 ClientName = "test-client",
                 ClientVersion = "1000000",
                 UserAgent = "test-agent",
-                OpUserAgentTemplate = "1|T|1000000|{0}|||test",
+                OpUserAgent = $"1|T|1000000|{DeviceUuid}|||test",
                 AppName = AppName,
                 AppVersion = AppVersion,
                 DeviceUuid = DeviceUuid,
