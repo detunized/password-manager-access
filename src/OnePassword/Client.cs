@@ -63,7 +63,7 @@ namespace PasswordManagerAccess.OnePassword
             var transport = new RestTransport();
             try
             {
-                var clientInfo = ClientInfo.ForCli(credentials, app);
+                var clientInfo = ClientInfo.ForCli(app, credentials.DeviceUuid);
                 var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo);
 
                 // Step 1: Start a new session via v3/auth/start
@@ -197,7 +197,7 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
-            var clientInfo = ClientInfo.ForDesktop(credentials, app);
+            var clientInfo = ClientInfo.ForDesktop(app, credentials.DeviceUuid);
             var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo);
             return await LogIn(credentials, clientInfo, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }

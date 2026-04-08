@@ -9,47 +9,38 @@ internal record ClientInfo
 {
     public required string ClientName { get; init; }
     public required string ClientVersion { get; init; }
-    public string ClientId => $"{ClientName}/{ClientVersion}";
     public required string UserAgent { get; init; }
     public required string OpUserAgent { get; init; }
     public required string AppName { get; init; }
     public required string AppVersion { get; init; }
     public required string DeviceUuid { get; init; }
 
-    public static ClientInfo ForDesktop(Credentials credentials, AppInfo app) =>
+    public string ClientId => $"{ClientName}/{ClientVersion}";
+
+    public static ClientInfo ForDesktop(AppInfo app, string deviceUuid) =>
         new()
         {
             ClientName = "1Password for Mac",
             ClientVersion = "81208026",
             UserAgent = "1Password for Mac/81208026",
-            OpUserAgent = $"1|M|81208026|{credentials.DeviceUuid}|||reqwest|0.12.24|MacOSX|26.3.1|aarch64",
+            OpUserAgent = $"1|M|81208026|{deviceUuid}|||reqwest|0.12.24|MacOSX|26.3.1|aarch64",
             AppName = app.Name,
             AppVersion = app.Version,
-            DeviceUuid = credentials.DeviceUuid,
+            DeviceUuid = deviceUuid,
         };
 
-    public static ClientInfo ForCli(Credentials credentials, AppInfo app) =>
+    public static ClientInfo ForCli(AppInfo app, string deviceUuid) =>
         new()
         {
             ClientName = "1Password CLI",
             ClientVersion = "2330001",
             UserAgent = "1Password CLI/2330001 (darwin)",
-            OpUserAgent = $"1|C|2330001|{credentials.DeviceUuid}|||net/http|go1.25.7|MacOSX|26.3.1|arm64",
+            OpUserAgent = $"1|C|2330001|{deviceUuid}|||net/http|go1.25.7|MacOSX|26.3.1|arm64",
             AppName = app.Name,
             AppVersion = app.Version,
-            DeviceUuid = credentials.DeviceUuid,
+            DeviceUuid = deviceUuid,
         };
 
     // Minimal desktop client info for requests that don't need app or device context (e.g. SSO check)
-    internal static ClientInfo ForDesktop() =>
-        new()
-        {
-            ClientName = "1Password for Mac",
-            ClientVersion = "81208026",
-            UserAgent = "1Password for Mac/81208026",
-            OpUserAgent = "1|M|81208026||||reqwest|0.12.24|MacOSX|26.3.1|aarch64",
-            AppName = "",
-            AppVersion = "",
-            DeviceUuid = "",
-        };
+    internal static ClientInfo ForDesktop() => ForDesktop(new AppInfo { Name = "", Version = "" }, "");
 }

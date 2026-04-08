@@ -3,9 +3,9 @@
 
 namespace PasswordManagerAccess.OnePassword
 {
-    public class AppInfo
+    public record AppInfo
     {
-        public string Name { get; set; }
-        public string Version { get; set; }
+        public required string Name { get; init; }
+        public required string Version { get; init; }
     }
 }

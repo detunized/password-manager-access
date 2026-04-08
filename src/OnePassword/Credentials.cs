@@ -3,6 +3,7 @@
 
 namespace PasswordManagerAccess.OnePassword
 {
+    // TODO: Convert to record!
     public class Credentials
     {
         public string Username { get; set; }
