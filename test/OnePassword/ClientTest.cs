@@ -234,7 +234,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post("""{"success": 1}""");
 
             // Act/Assert
-            await Client.RegisterDevice(TestData.DeviceUuid, TestData.ClientInfo, flow, CancellationToken.None);
+            await Client.RegisterDevice(TestData.ClientInfo, flow, CancellationToken.None);
         }
 
         [Fact]
@@ -247,7 +247,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 .ToRestClient(ApiUrl);
 
             // Act/Assert
-            await Client.RegisterDevice(TestData.DeviceUuid, TestData.ClientInfo, flow, CancellationToken.None);
+            await Client.RegisterDevice(TestData.ClientInfo, flow, CancellationToken.None);
         }
 
         [Fact]
@@ -257,7 +257,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Post("""{"success": 0}""");
 
             // Act later
-            var act = () => Client.RegisterDevice(TestData.DeviceUuid, TestData.ClientInfo, flow, CancellationToken.None);
+            var act = () => Client.RegisterDevice(TestData.ClientInfo, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<InternalErrorException>();
@@ -271,7 +271,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Put("""{"success": 1}""");
 
             // Act/Assert
-            await Client.ReauthorizeDevice(TestData.DeviceUuid, TestData.ClientInfo, flow, CancellationToken.None);
+            await Client.ReauthorizeDevice(TestData.ClientInfo, flow, CancellationToken.None);
         }
 
         [Fact]
@@ -284,7 +284,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 .ToRestClient(ApiUrl);
 
             // Act/Assert
-            await Client.ReauthorizeDevice(TestData.DeviceUuid, TestData.ClientInfo, flow, CancellationToken.None);
+            await Client.ReauthorizeDevice(TestData.ClientInfo, flow, CancellationToken.None);
         }
 
         [Fact]
@@ -294,7 +294,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var flow = new RestFlow { UseSystemJson = true }.Put("""{"success": 0}""");
 
             // Act later
-            var act = () => Client.ReauthorizeDevice(TestData.DeviceUuid, TestData.ClientInfo, flow, CancellationToken.None);
+            var act = () => Client.ReauthorizeDevice(TestData.ClientInfo, flow, CancellationToken.None);
 
             // Assert
             var ex = await act.ShouldThrowAsync<InternalErrorException>();

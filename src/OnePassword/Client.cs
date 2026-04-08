@@ -63,8 +63,8 @@ namespace PasswordManagerAccess.OnePassword
             var transport = new RestTransport();
             try
             {
-                var clientInfo = ClientInfo.ForCli(app);
-                var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo, credentials.DeviceUuid);
+                var clientInfo = ClientInfo.ForCli(credentials, app);
+                var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo);
 
                 // Step 1: Start a new session via v3/auth/start
                 var (sessionId, srpInfo) = await StartNewSession(credentials, clientInfo, rest, cancellationToken).ConfigureAwait(false);
@@ -197,8 +197,8 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
-            var clientInfo = ClientInfo.ForDesktop(app);
-            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo, credentials.DeviceUuid);
+            var clientInfo = ClientInfo.ForDesktop(credentials, app);
+            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo);
             return await LogIn(credentials, clientInfo, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }
 
@@ -385,7 +385,6 @@ namespace PasswordManagerAccess.OnePassword
             IRestTransport transport,
             string baseUrl,
             ClientInfo clientInfo,
-            string deviceUuid = "",
             IRequestSigner signer = null,
             string sessionId = null
         )
@@ -394,7 +393,7 @@ namespace PasswordManagerAccess.OnePassword
             {
                 ["X-AgileBits-Client"] = clientInfo.ClientId,
                 ["User-Agent"] = clientInfo.UserAgent,
-                ["Op-User-Agent"] = clientInfo.GetOpUserAgent(deviceUuid),
+                ["Op-User-Agent"] = clientInfo.OpUserAgent,
             };
             if (!sessionId.IsNullOrEmpty())
                 headers["X-AgileBits-Session-ID"] = sessionId;
@@ -425,7 +424,7 @@ namespace PasswordManagerAccess.OnePassword
                         ["email"] = credentials.Username,
                         ["skformat"] = credentials.ParsedAccountKey.Format,
                         ["skid"] = credentials.ParsedAccountKey.Uuid,
-                        ["deviceUuid"] = credentials.DeviceUuid,
+                        ["deviceUuid"] = clientInfo.DeviceUuid,
                     },
                     cancellationToken
                 )
@@ -455,14 +454,14 @@ namespace PasswordManagerAccess.OnePassword
                 case "device-not-registered":
                 {
                     var sessionRest = MakeRestClient(rest, sessionId: info.SessionId);
-                    await RegisterDevice(credentials.DeviceUuid, clientInfo, sessionRest, cancellationToken).ConfigureAwait(false);
+                    await RegisterDevice(clientInfo, sessionRest, cancellationToken).ConfigureAwait(false);
                     break;
                 }
 
                 case "device-deleted":
                 {
                     var sessionRest = MakeRestClient(rest, sessionId: info.SessionId);
-                    await ReauthorizeDevice(credentials.DeviceUuid, clientInfo, sessionRest, cancellationToken).ConfigureAwait(false);
+                    await ReauthorizeDevice(clientInfo, sessionRest, cancellationToken).ConfigureAwait(false);
                     break;
                 }
 
@@ -473,13 +472,13 @@ namespace PasswordManagerAccess.OnePassword
             return await StartNewSession(credentials, clientInfo, rest, cancellationToken).ConfigureAwait(false);
         }
 
-        internal static async Task RegisterDevice(string uuid, ClientInfo clientInfo, RestClient rest, CancellationToken cancellationToken)
+        internal static async Task RegisterDevice(ClientInfo clientInfo, RestClient rest, CancellationToken cancellationToken)
         {
             var response = await rest.PostJsonAsync<Model.SuccessStatus>(
                     "v1/device",
                     new Dictionary<string, object>
                     {
-                        ["uuid"] = uuid,
+                        ["uuid"] = clientInfo.DeviceUuid,
                         ["clientName"] = clientInfo.ClientName,
                         ["clientVersion"] = clientInfo.ClientVersion,
                         ["name"] = clientInfo.AppName,
@@ -496,18 +495,19 @@ namespace PasswordManagerAccess.OnePassword
                 throw MakeError(response);
 
             if (response.Data.Success != 1)
-                throw new InternalErrorException($"Failed to register the device '{uuid}'");
+                throw new InternalErrorException($"Failed to register the device '{clientInfo.DeviceUuid}'");
         }
 
-        internal static async Task ReauthorizeDevice(string uuid, ClientInfo clientInfo, RestClient rest, CancellationToken cancellationToken)
+        internal static async Task ReauthorizeDevice(ClientInfo clientInfo, RestClient rest, CancellationToken cancellationToken)
         {
-            var response = await rest.PutAsync<Model.SuccessStatus>($"v1/device/{uuid}/reauthorize", cancellationToken).ConfigureAwait(false);
+            var response = await rest.PutAsync<Model.SuccessStatus>($"v1/device/{clientInfo.DeviceUuid}/reauthorize", cancellationToken)
+                .ConfigureAwait(false);
 
             if (!response.IsSuccessful)
                 throw MakeError(response);
 
             if (response.Data.Success != 1)
-                throw new InternalErrorException($"Failed to reauthorize the device '{uuid}'");
+                throw new InternalErrorException($"Failed to reauthorize the device '{clientInfo.DeviceUuid}'");
         }
 
         internal enum VerifyStatus
@@ -535,7 +535,7 @@ namespace PasswordManagerAccess.OnePassword
                         ["client"] = clientInfo.ClientId,
                         ["device"] = new Dictionary<string, string>
                         {
-                            ["uuid"] = credentials.DeviceUuid,
+                            ["uuid"] = clientInfo.DeviceUuid,
                             ["clientName"] = clientInfo.ClientName,
                             ["clientVersion"] = clientInfo.ClientVersion,
                             ["name"] = clientInfo.AppName,

@@ -37,6 +37,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 OpUserAgentTemplate = "1|T|1000000|{0}|||test",
                 AppName = AppName,
                 AppVersion = AppVersion,
+                DeviceUuid = DeviceUuid,
             };
 
         public const string SessionId = "TOZVTFIFBZGFDFNE5KSZFY7EZY";
