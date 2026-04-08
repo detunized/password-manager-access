@@ -74,7 +74,6 @@ namespace PasswordManagerAccess.OnePassword
 
         // Service account access is intended for the CLI and the automation tools. It's not supposed to have
         // any 2FA used in the flow. Also, we won't need to store anything between the sessions.
-        // Service accounts use POST v3/auth/start instead of GET v2/auth/{username}/...
         public static async Task<Session> LogIn(ServiceAccount serviceAccount, AppInfo app, CancellationToken cancellationToken)
         {
             var credentials = ParseServiceAccountToken(serviceAccount.Token);
@@ -215,8 +214,9 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
-            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), DesktopIdentity, credentials.DeviceUuid);
-            return await LogIn(credentials, app, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+            var identity = DesktopIdentity;
+            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), identity, credentials.DeviceUuid);
+            return await LogIn(credentials, app, identity, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }
 
         internal static Credentials ParseServiceAccountToken(string token)
@@ -294,6 +294,7 @@ namespace PasswordManagerAccess.OnePassword
         internal static async Task<Session> LogIn(
             Credentials credentials,
             AppInfo app,
+            ClientIdentity identity,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -306,7 +307,7 @@ namespace PasswordManagerAccess.OnePassword
             {
                 try
                 {
-                    var result = await LoginAttempt(attempt, credentials, app, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                    var result = await LoginAttempt(attempt, credentials, app, identity, ui, storage, rest, cancellationToken).ConfigureAwait(false);
                     switch (result.Value)
                     {
                         case Session session:
@@ -335,6 +336,7 @@ namespace PasswordManagerAccess.OnePassword
             int attempt,
             Credentials credentials,
             AppInfo app,
+            ClientIdentity identity,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -342,7 +344,7 @@ namespace PasswordManagerAccess.OnePassword
         )
         {
             // Step 1: Request to initiate a new session
-            var (sessionId, srpInfo) = await StartNewSession(credentials, app, DesktopIdentity, rest, cancellationToken).ConfigureAwait(false);
+            var (sessionId, srpInfo) = await StartNewSession(credentials, app, identity, rest, cancellationToken).ConfigureAwait(false);
 
             // After a new session has been initiated, all the subsequent requests must be
             // signed with the session ID.
@@ -368,8 +370,7 @@ namespace PasswordManagerAccess.OnePassword
             var macRest = MakeRestClient(sessionRest, new MacRequestSigner(sessionKey), sessionId);
 
             // Step 4: Verify the key with the server
-            var verifiedOrMfa = await VerifySessionKey(credentials, app, DesktopIdentity, sessionKey, macRest, cancellationToken)
-                .ConfigureAwait(false);
+            var verifiedOrMfa = await VerifySessionKey(credentials, app, identity, sessionKey, macRest, cancellationToken).ConfigureAwait(false);
 
             // Step 4: Submit 2FA code if needed
             if (verifiedOrMfa.Status == VerifyStatus.SecondFactorRequired)
@@ -378,6 +379,7 @@ namespace PasswordManagerAccess.OnePassword
                         attempt,
                         verifiedOrMfa.Factors,
                         credentials,
+                        identity,
                         sessionKey,
                         ui,
                         storage,
@@ -618,6 +620,7 @@ namespace PasswordManagerAccess.OnePassword
             int attempt,
             SecondFactor[] factors,
             Credentials credentials,
+            ClientIdentity identity,
             AesKey sessionKey,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
@@ -627,7 +630,8 @@ namespace PasswordManagerAccess.OnePassword
         {
             // Try "remember me" first. It's possible the server didn't allow it, or
             // we don't have a valid token stored from one of the previous sessions.
-            var rememberMeResult = await TrySubmitRememberMeToken(factors, sessionKey, storage, rest, cancellationToken).ConfigureAwait(false);
+            var rememberMeResult = await TrySubmitRememberMeToken(factors, identity, sessionKey, storage, rest, cancellationToken)
+                .ConfigureAwait(false);
             switch (rememberMeResult)
             {
                 // Remember-me token was accepted, we're done.
@@ -661,7 +665,7 @@ namespace PasswordManagerAccess.OnePassword
                 switch (result.Value)
                 {
                     case SecondFactorResult secondFactorResult:
-                        var token = await SubmitSecondFactorResult(factor.Method, secondFactorResult, sessionKey, rest, cancellationToken)
+                        var token = await SubmitSecondFactorResult(factor.Method, secondFactorResult, identity, sessionKey, rest, cancellationToken)
                             .ConfigureAwait(false);
 
                         // Store the token with the application. Next time we're not going to need to enter any passcodes.
@@ -692,6 +696,7 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static async Task<RememberMeResult> TrySubmitRememberMeToken(
             SecondFactor[] factors,
+            ClientIdentity identity,
             AesKey sessionKey,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -712,7 +717,8 @@ namespace PasswordManagerAccess.OnePassword
 
             try
             {
-                await SubmitSecondFactorResult(MfaMethod.RememberMeToken, result, sessionKey, rest, cancellationToken).ConfigureAwait(false);
+                await SubmitSecondFactorResult(MfaMethod.RememberMeToken, result, identity, sessionKey, rest, cancellationToken)
+                    .ConfigureAwait(false);
                 return RememberMeResult.Success;
             }
             catch (BadMultiFactorException)
@@ -899,6 +905,7 @@ namespace PasswordManagerAccess.OnePassword
         internal static async Task<string> SubmitSecondFactorResult(
             MfaMethod factor,
             SecondFactorResult result,
+            ClientIdentity identity,
             AesKey sessionKey,
             RestClient rest,
             CancellationToken cancellationToken
@@ -925,7 +932,7 @@ namespace PasswordManagerAccess.OnePassword
                         new Dictionary<string, object>
                         {
                             ["sessionID"] = sessionKey.Id,
-                            ["client"] = DesktopIdentity.ClientId,
+                            ["client"] = identity.ClientId,
                             [key] = result.Parameters,
                         },
                         sessionKey,

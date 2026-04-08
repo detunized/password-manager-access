@@ -482,6 +482,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                     attempt: 0,
                     GoogleAuthFactors,
                     Credentials,
+                    TestData.Identity,
                     TestData.SessionKey,
                     new CancelingUi(),
                     null,
@@ -542,6 +543,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var token = await Client.SubmitSecondFactorResult(
                 MfaMethod.GoogleAuthenticator,
                 GoogleAuthMfaResult,
+                TestData.Identity,
                 TestData.SessionKey,
                 flow,
                 CancellationToken.None
@@ -564,6 +566,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             await Client.SubmitSecondFactorResult(
                 MfaMethod.GoogleAuthenticator,
                 GoogleAuthMfaResult,
+                TestData.Identity,
                 TestData.SessionKey,
                 flow,
                 CancellationToken.None
@@ -581,6 +584,7 @@ namespace PasswordManagerAccess.Test.OnePassword
                 Client.SubmitSecondFactorResult(
                     MfaMethod.GoogleAuthenticator,
                     GoogleAuthMfaResult,
+                    TestData.Identity,
                     TestData.SessionKey,
                     flow,
                     CancellationToken.None
