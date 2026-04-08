@@ -3,8 +3,8 @@
 
 namespace PasswordManagerAccess.OnePassword
 {
-    public class ServiceAccount
+    public record ServiceAccount
     {
-        public string Token { get; set; }
+        public required string Token { get; init; }
     }
 }
