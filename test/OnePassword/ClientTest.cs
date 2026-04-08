@@ -928,7 +928,7 @@ namespace PasswordManagerAccess.Test.OnePassword
         public void MakeRestClient_sets_base_url()
         {
             // Arrange
-            var rest = Client.MakeRestClient(null, "https://base.url", TestData.Identity);
+            var rest = Client.MakeRestClient(null, "https://base.url", TestData.ClientInfo);
 
             // Assert
             rest.BaseUrl.ShouldBe("https://base.url");

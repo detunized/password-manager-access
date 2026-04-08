@@ -28,24 +28,6 @@ namespace PasswordManagerAccess.OnePassword
     {
         public const string DefaultDomain = "my.1password.com";
 
-        internal static readonly ClientIdentity DesktopIdentity =
-            new()
-            {
-                ClientName = "1Password for Mac",
-                ClientVersion = "81208026",
-                UserAgent = "1Password for Mac/81208026",
-                OpUserAgentTemplate = "1|M|81208026|{0}|||reqwest|0.12.24|MacOSX|26.3.1|aarch64",
-            };
-
-        internal static readonly ClientIdentity CliIdentity =
-            new()
-            {
-                ClientName = "1Password CLI",
-                ClientVersion = "2330001",
-                UserAgent = "1Password CLI/2330001 (darwin)",
-                OpUserAgentTemplate = "1|C|2330001|{0}|||net/http|go1.25.7|MacOSX|26.3.1|arm64",
-            };
-
         public const int MaxOtpAttempts = 3;
 
         // Public entries point to the library: Login, Logout, ListAllVaults, OpenVault
@@ -81,8 +63,8 @@ namespace PasswordManagerAccess.OnePassword
             var transport = new RestTransport();
             try
             {
-                var clientInfo = new ClientInfo(CliIdentity, app);
-                var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo.Identity, credentials.DeviceUuid);
+                var clientInfo = ClientInfo.ForCli(app);
+                var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo, credentials.DeviceUuid);
 
                 // Step 1: Start a new session via v3/auth/start
                 var (sessionId, srpInfo) = await StartNewSession(credentials, clientInfo, rest, cancellationToken).ConfigureAwait(false);
@@ -215,8 +197,8 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
-            var clientInfo = new ClientInfo(DesktopIdentity, app);
-            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo.Identity, credentials.DeviceUuid);
+            var clientInfo = ClientInfo.ForDesktop(app);
+            var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo, credentials.DeviceUuid);
             return await LogIn(credentials, clientInfo, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }
 
@@ -402,7 +384,7 @@ namespace PasswordManagerAccess.OnePassword
         internal static RestClient MakeRestClient(
             IRestTransport transport,
             string baseUrl,
-            ClientIdentity identity,
+            ClientInfo clientInfo,
             string deviceUuid = "",
             IRequestSigner signer = null,
             string sessionId = null
@@ -410,9 +392,9 @@ namespace PasswordManagerAccess.OnePassword
         {
             var headers = new Dictionary<string, string>
             {
-                ["X-AgileBits-Client"] = identity.ClientId,
-                ["User-Agent"] = identity.UserAgent,
-                ["Op-User-Agent"] = identity.GetOpUserAgent(deviceUuid),
+                ["X-AgileBits-Client"] = clientInfo.ClientId,
+                ["User-Agent"] = clientInfo.UserAgent,
+                ["Op-User-Agent"] = clientInfo.GetOpUserAgent(deviceUuid),
             };
             if (!sessionId.IsNullOrEmpty())
                 headers["X-AgileBits-Session-ID"] = sessionId;
@@ -498,13 +480,13 @@ namespace PasswordManagerAccess.OnePassword
                     new Dictionary<string, object>
                     {
                         ["uuid"] = uuid,
-                        ["clientName"] = clientInfo.Identity.ClientName,
-                        ["clientVersion"] = clientInfo.Identity.ClientVersion,
-                        ["name"] = clientInfo.App.Name,
-                        ["model"] = clientInfo.App.Version,
+                        ["clientName"] = clientInfo.ClientName,
+                        ["clientVersion"] = clientInfo.ClientVersion,
+                        ["name"] = clientInfo.AppName,
+                        ["model"] = clientInfo.AppVersion,
                         ["osName"] = GetOsName(),
                         ["osVersion"] = "",
-                        ["userAgent"] = clientInfo.Identity.UserAgent,
+                        ["userAgent"] = clientInfo.UserAgent,
                     },
                     cancellationToken
                 )
@@ -550,17 +532,17 @@ namespace PasswordManagerAccess.OnePassword
                     "v2/auth/complete",
                     new Dictionary<string, object>
                     {
-                        ["client"] = clientInfo.Identity.ClientId,
+                        ["client"] = clientInfo.ClientId,
                         ["device"] = new Dictionary<string, string>
                         {
                             ["uuid"] = credentials.DeviceUuid,
-                            ["clientName"] = clientInfo.Identity.ClientName,
-                            ["clientVersion"] = clientInfo.Identity.ClientVersion,
-                            ["name"] = clientInfo.App.Name,
-                            ["model"] = clientInfo.App.Version,
+                            ["clientName"] = clientInfo.ClientName,
+                            ["clientVersion"] = clientInfo.ClientVersion,
+                            ["name"] = clientInfo.AppName,
+                            ["model"] = clientInfo.AppVersion,
                             ["osName"] = GetOsName(),
                             ["osVersion"] = "",
-                            ["userAgent"] = clientInfo.Identity.UserAgent,
+                            ["userAgent"] = clientInfo.UserAgent,
                         },
                     },
                     sessionKey,
@@ -923,7 +905,7 @@ namespace PasswordManagerAccess.OnePassword
                         new Dictionary<string, object>
                         {
                             ["sessionID"] = sessionKey.Id,
-                            ["client"] = clientInfo.Identity.ClientId,
+                            ["client"] = clientInfo.ClientId,
                             [key] = result.Parameters,
                         },
                         sessionKey,
