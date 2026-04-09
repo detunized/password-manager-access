@@ -1,5 +1,8 @@
 # Changelog
 
+## 32.2.0
+  - 1Password: added Windows, Mac, and Linux desktop and CLI client impersonation
+
 ## 32.1.0
   - 1Password: fixed a service account access issue (error code 101 "Operation is not permitted")
   - 1Password: upgraded the protocol to use newer 'v3/auth/start' endpoint and SRPv2 on all paths
