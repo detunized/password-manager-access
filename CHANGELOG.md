@@ -1,5 +1,8 @@
 # Changelog
 
+## 33.0.0
+  - 1Password: examples updated to reflect the API changes
+
 ## 32.2.0
   - 1Password: added Windows, Mac, and Linux desktop and CLI client impersonation
 
