@@ -94,14 +94,8 @@ namespace Example
 
         public static async Task Main()
         {
-            // Read 1Password credentials from a file
-            // The file should contain 5 values:
-            //   - username
-            //   - password
-            //   - account key
-            //   - client UUID or device ID
-            //   - API domain (my.1password.com, my.1password.eu or my.1password.ca)
-            // See config.yaml.example for an example.
+            // Read 1Password credentials from a file. See config.yaml.example for all supported keys.
+            // This console example supports the password and service-account login modes.
             var config = Util.ReadConfig();
 
             // Read optional TOTP secret for Google Authenticator
@@ -110,16 +104,7 @@ namespace Example
             using var cts = new CancellationTokenSource();
             try
             {
-                await DumpAllVaults(
-                    config.GetValueOrDefault("username", ""),
-                    config.GetValueOrDefault("password", ""),
-                    config.GetValueOrDefault("account-key", ""),
-                    config.GetValueOrDefault("domain", ""),
-                    config.GetValueOrDefault("device-id", ""),
-                    config.GetValueOrDefault("service-account-token", ""),
-                    totpSecret,
-                    cts.Token
-                );
+                await DumpAllVaults(config, totpSecret, cts.Token);
             }
             catch (BaseException e)
             {
@@ -127,46 +112,17 @@ namespace Example
             }
         }
 
-        private static async Task DumpAllVaults(
-            string username,
-            string password,
-            string accountKey,
-            string domain,
-            string uuid,
-            string serviceAccountToken,
-            string totpSecret,
-            CancellationToken cancellationToken
-        )
+        private static async Task DumpAllVaults(Dictionary<string, string> config, string totpSecret, CancellationToken cancellationToken)
         {
             var device = new AppInfo { Name = "PMA 1Password example", Version = "1.0.0" };
-            var storage = string.IsNullOrEmpty(username) ? null : new MultiUserPlainStorage(username);
+            var mode = Require(config, "login-mode");
 
-            Session session;
-            if (!string.IsNullOrEmpty(serviceAccountToken))
+            var session = mode switch
             {
-                session = await Client.LogIn(new ServiceAccount { Token = serviceAccountToken }, device, cancellationToken);
-            }
-            else if (string.IsNullOrEmpty(username))
-            {
-                throw new InvalidOperationException("Username is required for non-service-account login");
-            }
-            else
-            {
-                session = await Client.LogIn(
-                    new Credentials
-                    {
-                        Username = username,
-                        Password = password,
-                        AccountKey = accountKey,
-                        Domain = domain,
-                        DeviceUuid = uuid,
-                    },
-                    device,
-                    new TextUi(totpSecret),
-                    storage!,
-                    cancellationToken
-                );
-            }
+                "password" => await LogInWithPassword(config, device, totpSecret, cancellationToken),
+                "service-account" => await LogInWithServiceAccount(config, device, cancellationToken),
+                _ => throw new InvalidOperationException($"Unknown login-mode '{mode}'. Expected: password or service-account."),
+            };
 
             // Enable this to get a single item from a vault
             var getSingleItem = false;
@@ -190,6 +146,39 @@ namespace Example
                 await Client.LogOut(session, cancellationToken);
                 Console.WriteLine("Logged out");
             }
+        }
+
+        private static Task<Session> LogInWithPassword(
+            Dictionary<string, string> config,
+            AppInfo device,
+            string totpSecret,
+            CancellationToken cancellationToken
+        )
+        {
+            var username = Require(config, "username");
+            var credentials = new Credentials
+            {
+                Username = username,
+                Password = Require(config, "password"),
+                AccountKey = Require(config, "account-key"),
+                Domain = config.GetValueOrDefault("domain", ""),
+                DeviceUuid = Require(config, "device-id"),
+            };
+            return Client.LogIn(credentials, device, new TextUi(totpSecret), new MultiUserPlainStorage(username), cancellationToken);
+        }
+
+        private static Task<Session> LogInWithServiceAccount(Dictionary<string, string> config, AppInfo device, CancellationToken cancellationToken)
+        {
+            var token = Require(config, "service-account-token");
+            return Client.LogIn(new ServiceAccount { Token = token }, device, cancellationToken);
+        }
+
+        private static string Require(Dictionary<string, string> config, string key)
+        {
+            if (config.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
+                return value;
+
+            throw new InvalidOperationException($"Config key '{key}' is required but was not found or empty.");
         }
 
         private static async Task DumpVault(int index, VaultInfo vaultInfo, Session session, CancellationToken cancellationToken)
