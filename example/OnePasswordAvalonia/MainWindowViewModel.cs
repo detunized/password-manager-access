@@ -2,6 +2,7 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -18,9 +19,9 @@ using ReactiveUI;
 
 namespace OnePasswordAvalonia;
 
-public class MainWindowViewModel : ViewModelBase, IAsyncUi
+public class MainWindowViewModel(Dictionary<string, string> config) : ViewModelBase, IAsyncUi
 {
-    private string _username = "";
+    private string _username = config.GetValueOrDefault("username", "");
     public string Username
     {
         get => _username;
@@ -31,7 +32,7 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
         }
     }
 
-    private string _password = "";
+    private string _password = config.GetValueOrDefault("password", "");
     public string Password
     {
         get => _password;
@@ -42,7 +43,7 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
         }
     }
 
-    private string _accountKey = "";
+    private string _accountKey = config.GetValueOrDefault("account-key", "");
     public string AccountKey
     {
         get => _accountKey;
@@ -53,7 +54,7 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
         }
     }
 
-    private string _deviceId = "";
+    private string _deviceId = config.GetValueOrDefault("device-id", "");
     public string DeviceId
     {
         get => _deviceId;
@@ -69,7 +70,7 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
         DeviceId = Client.GenerateRandomUuid();
     }
 
-    private string _domain = "my.1password.com";
+    private string _domain = config.GetValueOrDefault("domain", "");
     public string Domain
     {
         get => _domain;
@@ -82,13 +83,17 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
         get => _status;
         set => this.RaiseAndSetIfChanged(ref _status, value);
     }
+    public bool IsPasswordMode
+    {
+        get => true;
+        set { }
+    }
 
     private bool _isLoggingIn = false;
     public bool IsLoginEnabled =>
         !string.IsNullOrEmpty(Username)
-        && !string.IsNullOrEmpty(Password)
-        && !string.IsNullOrEmpty(AccountKey)
         && !string.IsNullOrEmpty(DeviceId)
+        && ((!string.IsNullOrEmpty(Password) && !string.IsNullOrEmpty(AccountKey)))
         && !_isLoggingIn;
 
     public bool IsCancelEnabled => _isLoggingIn;
@@ -108,20 +113,26 @@ public class MainWindowViewModel : ViewModelBase, IAsyncUi
         try
         {
             Status = "Logging in...";
-            var session = await Client.LogIn(
+            var app = new AppInfo { Name = "PMA 1Password Avalonia Example", Version = "1.0.0" };
+            var storage = new MultiUserPlainStorage(Username, _storage);
+            var domain = string.IsNullOrWhiteSpace(Domain) ? Client.DefaultDomain : Domain;
+
+            Session session;
+            session = await Client.LogIn(
                 new Credentials
                 {
                     Username = Username,
                     Password = Password,
                     AccountKey = AccountKey,
-                    Domain = string.IsNullOrWhiteSpace(Domain) ? Client.DefaultDomain : Domain,
+                    Domain = domain,
                     DeviceUuid = DeviceId,
                 },
-                new AppInfo { Name = "PMA 1Password Avalonia Example", Version = "1.0.0" },
+                app,
                 this,
-                new MultiUserPlainStorage(Username, _storage),
+                storage,
                 _loginCancellationTokenSource.Token
             );
+        
 
             var vaults = await Client.ListAllVaults(session, _loginCancellationTokenSource.Token);
             await Client.LogOut(session, _loginCancellationTokenSource.Token);

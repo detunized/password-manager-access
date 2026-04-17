@@ -11,14 +11,21 @@
     <Grid>
         <StackPanel Spacing="5" Margin="20" VerticalAlignment="Stretch">
 
+            <StackPanel Orientation="Horizontal" Spacing="15" Margin="0 5">
+                <TextBlock VerticalAlignment="Center">Login mode:</TextBlock>
+                <RadioButton GroupName="LoginMode" Content="Password" IsChecked="{Binding IsPasswordMode}" />
+            </StackPanel>
+
             <TextBlock Margin="0 5">Username</TextBlock>
             <TextBox Text="{Binding Username}" />
 
-            <TextBlock Margin="0 5">Password</TextBlock>
-            <TextBox Text="{Binding Password}" PasswordChar="*" />
+            <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
+                <TextBlock Margin="0 5">Password</TextBlock>
+                <TextBox Text="{Binding Password}" PasswordChar="*" />
 
-            <TextBlock Margin="0 5">Account Key</TextBlock>
-            <TextBox Text="{Binding AccountKey}" />
+                <TextBlock Margin="0 5">Account Key</TextBlock>
+                <TextBox Text="{Binding AccountKey}" />
+            </StackPanel>
 
             <TextBlock Margin="0 5">Device ID</TextBlock>
             <DockPanel>
