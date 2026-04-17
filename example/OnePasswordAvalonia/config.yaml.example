@@ -12,5 +12,5 @@ domain: my.1password.eu
 
 
 # --- Service account mode ---
-# Not supported in the Avalonia example yet — use the OnePassword console example.
 #login-mode: service-account
+#service-account-token: ops_...

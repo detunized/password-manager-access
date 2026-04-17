@@ -14,27 +14,35 @@
             <StackPanel Orientation="Horizontal" Spacing="15" Margin="0 5">
                 <TextBlock VerticalAlignment="Center">Login mode:</TextBlock>
                 <RadioButton GroupName="LoginMode" Content="Password" IsChecked="{Binding IsPasswordMode}" />
+                <RadioButton GroupName="LoginMode" Content="Service account" IsChecked="{Binding IsServiceAccountMode}" />
             </StackPanel>
-
-            <TextBlock Margin="0 5">Username</TextBlock>
-            <TextBox Text="{Binding Username}" />
 
             <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
-                <TextBlock Margin="0 5">Password</TextBlock>
-                <TextBox Text="{Binding Password}" PasswordChar="*" />
+                <TextBlock Margin="0 5">Username</TextBlock>
+                <TextBox Text="{Binding Username}" />
 
-                <TextBlock Margin="0 5">Account Key</TextBlock>
-                <TextBox Text="{Binding AccountKey}" />
+                <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
+                    <TextBlock Margin="0 5">Password</TextBlock>
+                    <TextBox Text="{Binding Password}" PasswordChar="*" />
+
+                    <TextBlock Margin="0 5">Account Key</TextBlock>
+                    <TextBox Text="{Binding AccountKey}" />
+                </StackPanel>
+
+                <TextBlock Margin="0 5">Device ID</TextBlock>
+                <DockPanel>
+                    <Button Command="{Binding GenerateDeviceId}" ToolTip.Tip="Generate random UUID" DockPanel.Dock="Right" Margin="5,0,0,0">🎲</Button>
+                    <TextBox Text="{Binding DeviceId}" />
+                </DockPanel>
+
+                <TextBlock Margin="0 5">Domain (optional)</TextBlock>
+                <TextBox Text="{Binding Domain}" Watermark="my.1password.com" />
             </StackPanel>
 
-            <TextBlock Margin="0 5">Device ID</TextBlock>
-            <DockPanel>
-                <Button Command="{Binding GenerateDeviceId}" ToolTip.Tip="Generate random UUID" DockPanel.Dock="Right" Margin="5,0,0,0">🎲</Button>
-                <TextBox Text="{Binding DeviceId}" />
-            </DockPanel>
-
-            <TextBlock Margin="0 5">Domain (optional)</TextBlock>
-            <TextBox Text="{Binding Domain}" Watermark="my.1password.com" />
+            <StackPanel Spacing="5" IsVisible="{Binding IsServiceAccountMode}">
+                <TextBlock Margin="0 5">Service account token</TextBlock>
+                <TextBox Text="{Binding ServiceAccountToken}" PasswordChar="*" Watermark="ops_..." />
+            </StackPanel>
 
             <StackPanel Spacing="5" Orientation="Horizontal">
                 <Button Command="{Binding Login}" IsEnabled="{Binding IsLoginEnabled}">Login</Button>

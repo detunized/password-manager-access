@@ -83,18 +83,67 @@ public class MainWindowViewModel(Dictionary<string, string> config) : ViewModelB
         get => _status;
         set => this.RaiseAndSetIfChanged(ref _status, value);
     }
+
+    private string _loginMode = config.GetValueOrDefault("login-mode", "password") switch
+    {
+        "service-account" => "service-account",
+        _ => "password",
+    };
+
     public bool IsPasswordMode
     {
-        get => true;
-        set { }
+        get => _loginMode == "password";
+        set
+        {
+            if (value)
+                SetLoginMode("password");
+        }
+    }
+
+    public bool IsServiceAccountMode
+    {
+        get => _loginMode == "service-account";
+        set
+        {
+            if (value)
+                SetLoginMode("service-account");
+        }
+    }
+
+    private void SetLoginMode(string mode)
+    {
+        if (_loginMode == mode)
+            return;
+
+        _loginMode = mode;
+        this.RaisePropertyChanged(nameof(IsPasswordMode));
+        this.RaisePropertyChanged(nameof(IsServiceAccountMode));
+        this.RaisePropertyChanged(nameof(IsLoginEnabled));
+    }
+
+    private string _serviceAccountToken = config.GetValueOrDefault("service-account-token", "");
+    public string ServiceAccountToken
+    {
+        get => _serviceAccountToken;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _serviceAccountToken, value);
+            this.RaisePropertyChanged(nameof(IsLoginEnabled));
+        }
     }
 
     private bool _isLoggingIn = false;
     public bool IsLoginEnabled =>
-        !string.IsNullOrEmpty(Username)
-        && !string.IsNullOrEmpty(DeviceId)
-        && ((!string.IsNullOrEmpty(Password) && !string.IsNullOrEmpty(AccountKey)))
-        && !_isLoggingIn;
+        !_isLoggingIn
+        && _loginMode switch
+        {
+            "password" => !string.IsNullOrEmpty(Username)
+                && !string.IsNullOrEmpty(Password)
+                && !string.IsNullOrEmpty(AccountKey)
+                && !string.IsNullOrEmpty(DeviceId),
+            "service-account" => !string.IsNullOrEmpty(ServiceAccountToken),
+            _ => false,
+        };
 
     public bool IsCancelEnabled => _isLoggingIn;
 
@@ -114,25 +163,30 @@ public class MainWindowViewModel(Dictionary<string, string> config) : ViewModelB
         {
             Status = "Logging in...";
             var app = new AppInfo { Name = "PMA 1Password Avalonia Example", Version = "1.0.0" };
-            var storage = new MultiUserPlainStorage(Username, _storage);
             var domain = string.IsNullOrWhiteSpace(Domain) ? Client.DefaultDomain : Domain;
 
             Session session;
-            session = await Client.LogIn(
-                new Credentials
-                {
-                    Username = Username,
-                    Password = Password,
-                    AccountKey = AccountKey,
-                    Domain = domain,
-                    DeviceUuid = DeviceId,
-                },
-                app,
-                this,
-                storage,
-                _loginCancellationTokenSource.Token
-            );
-        
+            if (IsServiceAccountMode)
+            {
+                session = await Client.LogIn(new ServiceAccount { Token = ServiceAccountToken }, app, _loginCancellationTokenSource.Token);
+            }
+            else
+            {
+                session = await Client.LogIn(
+                    new Credentials
+                    {
+                        Username = Username,
+                        Password = Password,
+                        AccountKey = AccountKey,
+                        Domain = domain,
+                        DeviceUuid = DeviceId,
+                    },
+                    app,
+                    this,
+                    new MultiUserPlainStorage(Username, _storage),
+                    _loginCancellationTokenSource.Token
+                );
+            }
 
             var vaults = await Client.ListAllVaults(session, _loginCancellationTokenSource.Token);
             await Client.LogOut(session, _loginCancellationTokenSource.Token);
