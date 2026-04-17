@@ -1,5 +1,26 @@
 # Upgrade notes
 
+## To 33.0.0 (WIP)
+
+### 1Password
+
+`Credentials` is now a `record` with `required init` public properties (`Username`,
+`Password`, `AccountKey`, `Domain`, `DeviceUuid`). All five must be set at construction
+and can no longer be reassigned afterwards. Code that built a `Credentials` piecewise
+(`var c = new Credentials(); c.Username = ...;`) or mutated a field after construction
+must switch to a single object initializer:
+
+```cs
+var credentials = new Credentials
+{
+    Username = username,
+    Password = password,
+    AccountKey = accountKey,
+    Domain = domain,
+    DeviceUuid = deviceUuid,
+};
+```
+
 ## To 32.0.0
 
 This version bring the new `NordPass` module. See provided examples for reference:

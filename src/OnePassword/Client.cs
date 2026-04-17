@@ -226,6 +226,7 @@ namespace PasswordManagerAccess.OnePassword
             return new Credentials
             {
                 Username = Validate(parsed.Username, "username"),
+                Password = "",
                 AccountKey = Validate(parsed.AccountKey, "account key"),
                 Domain = Validate(parsed.Domain, "domain"),
                 DeviceUuid = Validate(parsed.DeviceUuid, "device UUID"),
@@ -240,6 +241,7 @@ namespace PasswordManagerAccess.OnePassword
                 return new InternalErrorException($"Invalid service account token: {detail}", inner);
             }
 
+            // ReSharper disable once LocalFunctionHidesMethod
             static string Validate(string value, string name)
             {
                 if (value.IsNullOrEmpty())

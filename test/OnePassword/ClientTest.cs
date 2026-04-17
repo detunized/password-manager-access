@@ -116,7 +116,7 @@ namespace PasswordManagerAccess.Test.OnePassword
 
             // Assert
             parsed.Username.ShouldBe("3joey3mfq7yws@1passwordserviceaccounts.com");
-            parsed.Password.ShouldBeNull();
+            parsed.Password.ShouldBeEmpty();
             parsed.AccountKey.ShouldBe("A3-Y6T9TL-NYJW82-344C5-GTHJQ-YWGD6-NWC2J");
             parsed.Domain.ShouldBe("lastpassruby-team.1password.com");
             parsed.DeviceUuid.ShouldBe("qv557zvdo2kbta4z6x3t2shuby");
