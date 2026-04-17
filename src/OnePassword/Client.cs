@@ -190,8 +190,18 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
+            // 1. For password logins we impersonate the desktop client.
             var clientInfo = ClientInfo.ForDesktop(app, credentials.DeviceUuid);
             var rest = MakeRestClient(transport, GetApiUrl(credentials.Domain), clientInfo);
+
+            // 2. Get the login info to check what auth methods are available for this account
+            var loginInfo = await GetLoginInfo(credentials.Username, rest, cancellationToken).ConfigureAwait(false);
+
+            // 3. Make sure password login is available for this account
+            if (loginInfo.AuthMethods.All(x => x.Type != "PASSWORD+SK"))
+                throw new InternalErrorException($"No password login method found for account {credentials.Username}");
+
+            // 4. Log in
             return await LogIn(credentials, clientInfo, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }
 
@@ -401,6 +411,21 @@ namespace PasswordManagerAccess.OnePassword
                 headers["X-AgileBits-Session-ID"] = sessionId;
 
             return new RestClient(rest.Transport, rest.BaseUrl, signer ?? rest.Signer, headers, useSystemJson: true);
+        }
+
+        internal static async Task<Model.LoginInfo> GetLoginInfo(string username, RestClient rest, CancellationToken cancellationToken)
+        {
+            var response = await rest.PostJsonAsync<Model.LoginInfo>(
+                    "v2/auth/methods",
+                    new Dictionary<string, object> { ["email"] = username },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            if (response.IsSuccessful)
+                return response.Data;
+
+            throw MakeError(response);
         }
 
         internal static async Task<(string SessionId, SrpInfo SrpInfo)> StartNewSession(
