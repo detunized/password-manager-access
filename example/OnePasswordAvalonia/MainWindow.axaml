@@ -51,10 +51,9 @@
 
             <TextBlock Margin="0 5" Text="{Binding Status}" Foreground="Teal" />
 
-            <!-- MFA -->
-            <Separator />
-
-            <StackPanel Spacing="5">
+            <!-- MFA (password mode only) -->
+            <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
+                <Separator />
 
                 <StackPanel Spacing="5">
                     <TextBlock Text="{Binding MfaStatus}" Foreground="DarkGreen" />
