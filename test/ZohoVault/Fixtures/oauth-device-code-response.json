@@ -1,0 +1,8 @@
+{
+    "user_code": "TEST-1234",
+    "device_code": "1004.abcdef0123456789.0123456789abcdef",
+    "interval": 1,
+    "verification_uri_complete": "https://accounts.zoho.com/oauth/v3/device/setCode?devcode=VEVTVC0xMjM0",
+    "expires_in": 300000,
+    "verification_url": "https://accounts.zoho.com/oauth/v3/device"
+}

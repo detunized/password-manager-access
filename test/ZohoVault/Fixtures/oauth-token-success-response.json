@@ -1,0 +1,8 @@
+{
+    "access_token": "1004.access_token_abc.123",
+    "refresh_token": "1004.refresh_token_xyz.456",
+    "expires_in_sec": 3600,
+    "api_domain": "https://www.zohoapis.com",
+    "token_type": "Bearer",
+    "expires_in": 3600000
+}

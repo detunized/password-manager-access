@@ -228,6 +228,49 @@ namespace PasswordManagerAccess.ZohoVault.Response
         public readonly string RedirectUrl;
     }
 
+    //
+    // OAuth 2.0 device-flow responses
+    //
+
+    internal class DeviceCode
+    {
+        [JsonProperty("user_code", Required = Required.Always)]
+        public readonly string UserCode;
+
+        [JsonProperty("device_code", Required = Required.Always)]
+        public readonly string Code;
+
+        [JsonProperty("verification_uri_complete", Required = Required.Always)]
+        public readonly string VerificationUrl;
+
+        [JsonProperty("interval", Required = Required.Always)]
+        public readonly long PollIntervalMs;
+
+        [JsonProperty("expires_in", Required = Required.Always)]
+        public readonly long ExpiresInMs;
+    }
+
+    internal class OAuthToken
+    {
+        [JsonProperty("access_token")]
+        public readonly string AccessToken;
+
+        [JsonProperty("refresh_token")]
+        public readonly string RefreshToken;
+
+        [JsonProperty("expires_in_sec")]
+        public readonly int ExpiresInSec;
+
+        [JsonProperty("token_type")]
+        public readonly string TokenType;
+
+        [JsonProperty("api_domain")]
+        public readonly string ApiDomain;
+
+        [JsonProperty("error")]
+        public readonly string Error;
+    }
+
     internal record SingleSecret(
         [JsonProperty("secretid")] string Id,
         [JsonProperty("secretname")] string Name,
