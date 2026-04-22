@@ -1,6 +1,15 @@
-﻿username: someone@gmail.com
+# Pick one of the two sections below.
+
+# --- Password flow ---
+username: someone@gmail.com
 password: passw0rd!
 passphrase: pass-fraze!
+# Optional: Google Authenticator TOTP secret (base32)
+#google-auth-totp-secret: ALNBLRLVX2FDMPSD
 
-# Optional
-google-auth-totp-secret: ALNBLRLVX2FDMPSD
+# --- OAuth 2.0 device flow ---
+# Opts into the OAuth login path. First run opens a URL for the user to approve
+# in a browser; subsequent runs are headless using a cached refresh token.
+#auth: oauth
+#region: eu          # one of: us, eu, au, sg, in, inec, jp, uk, ca, sa (or a domain like "zoho.eu")
+#passphrase: pass-fraze!
