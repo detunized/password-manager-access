@@ -6,14 +6,12 @@ namespace PasswordManagerAccess.ZohoVault.Ui
     public interface IUi
     {
         // Opens `verificationUrl` in a browser so the user can sign in to Zoho and approve this
-        // device. `userCode` is displayed on the Zoho approval page for the user to confirm; it's
-        // also already embedded in the URL, so opening the URL is usually enough. The library
-        // polls for approval in parallel, so this method can return immediately — throw (or
-        // Environment.Exit) to abort.
+        // device. The library polls for approval in parallel, so this method can return
+        // immediately — throw (or Environment.Exit) to abort.
         //
         // Default implementation is a no-op so existing IUi implementers on the password login
         // path don't need to change. Override when using the OAuth login path.
-        void AuthorizeOAuth(string verificationUrl, string userCode) { }
+        void AuthorizeOAuth(string verificationUrl) { }
 
         // To cancel return Passcode.Cancel
         public abstract Passcode ProvideGoogleAuthPasscode();

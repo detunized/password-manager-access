@@ -712,7 +712,7 @@ namespace PasswordManagerAccess.ZohoVault
 
             // Full device flow.
             var deviceCode = RequestDeviceCode(domain, rest);
-            ui.AuthorizeOAuth(deviceCode.VerificationUrl, deviceCode.UserCode);
+            ui.AuthorizeOAuth(deviceCode.VerificationUrl);
             var tokens = PollForDeviceToken(deviceCode, domain, rest);
 
             var fresh = new Model.OAuthTokens

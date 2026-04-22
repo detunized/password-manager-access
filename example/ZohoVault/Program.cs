@@ -18,12 +18,11 @@ namespace PasswordManagerAccess.Example.ZohoVault
             _totpSecret = totpSecret;
         }
 
-        public void AuthorizeOAuth(string verificationUrl, string userCode)
+        public void AuthorizeOAuth(string verificationUrl)
         {
             Console.WriteLine();
             Console.WriteLine("Open the following URL in your browser and approve the device:");
             Console.WriteLine($"  {verificationUrl}");
-            Console.WriteLine($"User code: {userCode}");
             Console.WriteLine("Waiting for approval...");
         }
 

@@ -842,7 +842,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
             // Assert
             token.ShouldBe("1004.access_token_abc.123");
             ui.PresentedUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode?");
-            ui.PresentedCode.ShouldBe("TEST-1234");
             var saved = Client.LoadOAuthTokens(storage);
             saved.RefreshToken.ShouldBe("1004.refresh_token_xyz.456");
             saved.Domain.ShouldBe("zoho.com");
@@ -912,13 +911,8 @@ namespace PasswordManagerAccess.Test.ZohoVault
         private class RecordingOAuthUi : IUi
         {
             public string PresentedUrl { get; private set; }
-            public string PresentedCode { get; private set; }
 
-            public void AuthorizeOAuth(string verificationUrl, string userCode)
-            {
-                PresentedUrl = verificationUrl;
-                PresentedCode = userCode;
-            }
+            public void AuthorizeOAuth(string verificationUrl) => PresentedUrl = verificationUrl;
 
             public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
         }
@@ -941,8 +935,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
         private class CancellingUi : IUi
         {
-            public void AuthorizeOAuth(string verificationUrl, string userCode) { }
-
             public Passcode ProvideGoogleAuthPasscode()
             {
                 return Passcode.Cancel;
@@ -951,8 +943,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
         private class OtpProvidingUi : IUi
         {
-            public void AuthorizeOAuth(string verificationUrl, string userCode) { }
-
             public Passcode ProvideGoogleAuthPasscode()
             {
                 return new Passcode("1337", true);
