@@ -10,9 +10,12 @@ namespace PasswordManagerAccess.ZohoVault.Ui
         // also already embedded in the URL, so opening the URL is usually enough. The library
         // polls for approval in parallel, so this method can return immediately — throw (or
         // Environment.Exit) to abort.
-        void AuthorizeOAuth(string verificationUrl, string userCode);
+        //
+        // Default implementation is a no-op so existing IUi implementers on the password login
+        // path don't need to change. Override when using the OAuth login path.
+        void AuthorizeOAuth(string verificationUrl, string userCode) { }
 
-        // To cancel return Passcode.Cancel. TODO: remove once the OAuth migration is complete.
+        // To cancel return Passcode.Cancel
         public abstract Passcode ProvideGoogleAuthPasscode();
     }
 

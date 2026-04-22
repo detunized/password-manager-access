@@ -495,7 +495,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectCookie(LoginCookieName, LoginCookieValue);
 
             // Act
-            var info = Client.RequestAuthInfo(LoginCookies, DefaultDomain, flow);
+            var info = Client.RequestAuthInfo(LoginCookies, accessToken: null, DefaultDomain, flow);
 
             // Assert
             info.IterationCount.ShouldBe(1000);
@@ -514,7 +514,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsUnsupportedFeature(
-                () => Client.RequestAuthInfo(LoginCookies, DefaultDomain, flow),
+                () => Client.RequestAuthInfo(LoginCookies, accessToken: null, DefaultDomain, flow),
                 "KDF method 'UNKNOWN_KDF' is not supported"
             );
         }
@@ -528,7 +528,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectUrl($"https://vault.{DefaultDomain}/api/json/login?OPERATION_NAME=OPEN_VAULT&limit=-1");
 
             // Act
-            var vault = Client.FetchVault(LoginCookies, DefaultDomain, flow);
+            var vault = Client.FetchVault(new Session(LoginCookies, DefaultDomain, flow, null!, TestData.Key));
 
             // Assert
             vault.Secrets.ShouldNotBeEmpty();
@@ -544,7 +544,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectUrl($"https://vault.{DefaultDomain}/api/rest/json/v1/secrets/{id}");
 
             // Act
-            var maybeSecret = Client.FetchSecret(LoginCookies, DefaultDomain, id, flow);
+            var maybeSecret = Client.FetchSecret(new Session(LoginCookies, DefaultDomain, flow, null!, TestData.Key), id);
 
             // Assert
             var secret = maybeSecret.Value.ShouldBeOfType<R.SingleSecret>();
@@ -819,6 +819,36 @@ namespace PasswordManagerAccess.Test.ZohoVault
             // Assert
             token.ShouldBe("1004.access_token_abc.123");
             Client.LoadOAuthTokens(storage).Region.ShouldBe("zoho.com");
+        }
+
+        [Fact]
+        public void Open_via_oauth_returns_accounts()
+        {
+            // Arrange — cached access token skips the device flow; GET_LOGIN + OPEN_VAULT follow.
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens(
+                    Region: DefaultDomain,
+                    AccessToken: "cached-token",
+                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken: "refresh"
+                )
+            );
+            var flow = new RestFlow().Get(GetFixture("auth-info-response")).Get(GetFixture("vault-response"));
+
+            // Act
+            var vault = Client.Open(
+                new OAuthCredentials(DefaultDomain, TestData.Passphrase),
+                new Settings { KeepSession = true },
+                ui: null!,
+                storage,
+                flow
+            );
+
+            // Assert
+            vault.Accounts.Length.ShouldBe(2);
+            vault.Accounts[0].Name.ShouldBe("facebook");
         }
 
         //

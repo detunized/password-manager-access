@@ -29,33 +29,28 @@ namespace PasswordManagerAccess.ZohoVault
         // Single shot
         //
 
-        public static Vault Open(Credentials credentials, Settings settings, IUi ui, ISecureStorage storage)
-        {
-            using var transport = new RestTransport();
-            return Open(credentials, settings, ui, storage, transport);
-        }
+        public static Vault Open(Credentials credentials, Settings settings, IUi ui, ISecureStorage storage) =>
+            Open(transport => Open(credentials, settings, ui, storage, transport));
+
+        // OAuth 2.0 device-flow variant. Bypasses the captcha/TOTP/trust dance entirely.
+        public static Vault Open(OAuthCredentials credentials, Settings settings, IUi ui, ISecureStorage storage) =>
+            Open(transport => Open(credentials, settings, ui, storage, transport));
 
         //
         // LogIn, DownloadVault, LogOut sequence
         //
 
-        public static Session LogIn(Credentials credentials, IUi ui, ISecureStorage storage)
-        {
-            var transport = new RestTransport();
-            try
-            {
-                return LogIn(credentials, ui, storage, transport);
-            }
-            catch (Exception)
-            {
-                transport.Dispose();
-                throw;
-            }
-        }
+        // Username/password flow
+        public static Session LogIn(Credentials credentials, IUi ui, ISecureStorage storage) =>
+            LogIn(transport => LogIn(credentials, ui, storage, transport));
+
+        // OAuth 2.0 device-flow login
+        public static Session LogIn(OAuthCredentials credentials, IUi ui, ISecureStorage storage) =>
+            LogIn(transport => LogIn(credentials, ui, storage, transport));
 
         public static Vault DownloadVault(Session session)
         {
-            var vaultResponse = FetchVault(session.Cookies, session.Domain, session.Rest);
+            var vaultResponse = FetchVault(session);
             var sharingKey = DecryptSharingKey(vaultResponse, session.VaultKey);
             var accounts = ParseAccounts(vaultResponse, session.VaultKey, sharingKey);
 
@@ -66,8 +61,14 @@ namespace PasswordManagerAccess.ZohoVault
         {
             try
             {
-                EraseCookies(storage);
-                LogOut(session.Cookies, session.Domain, session.Rest);
+                // OAuth sessions have no server-side logout. The access token expires in ~1 h on
+                // its own, and the refresh token stays in storage so the next login is headless.
+                // Call EraseStoredTokens(storage) to force a fresh login.
+                if (session.AccessToken == null)
+                {
+                    EraseCookies(storage);
+                    LogOut(session.Cookies, session.Domain, session.Rest);
+                }
             }
             finally
             {
@@ -75,9 +76,13 @@ namespace PasswordManagerAccess.ZohoVault
             }
         }
 
+        // Convenience: wipe all OAuth tokens from storage. The next OAuth login will re-run the
+        // device flow. Does not touch password-flow cookies.
+        public static void EraseStoredTokens(ISecureStorage storage) => EraseOAuthTokens(storage);
+
         public static OneOf<Account, NoItem> GetItem(string itemId, Session session)
         {
-            var maybeSecret = FetchSecret(session.Cookies, session.Domain, itemId, session.Rest);
+            var maybeSecret = FetchSecret(session, itemId);
 
             if (maybeSecret.TryPickT1(out var noItem, out var secret))
                 return noItem;
@@ -100,13 +105,23 @@ namespace PasswordManagerAccess.ZohoVault
         // Internal
         //
 
-        internal static Vault Open(Credentials credentials, Settings settings, IUi ui, ISecureStorage storage, IRestTransport transport)
+        internal static Vault Open(Func<IRestTransport, Vault> open)
         {
-            var session = LogIn(credentials, ui, storage, transport);
+            using var transport = new RestTransport();
+            return open(transport);
+        }
+
+        internal static Vault Open(Credentials credentials, Settings settings, IUi ui, ISecureStorage storage, IRestTransport transport) =>
+            Open(LogIn(credentials, ui, storage, transport), settings, storage);
+
+        internal static Vault Open(OAuthCredentials credentials, Settings settings, IUi ui, ISecureStorage storage, IRestTransport transport) =>
+            Open(LogIn(credentials, ui, storage, transport), settings, storage);
+
+        private static Vault Open(Session session, Settings settings, ISecureStorage storage)
+        {
             try
             {
-                var vault = DownloadVault(session);
-                return vault;
+                return DownloadVault(session);
             }
             finally
             {
@@ -114,6 +129,20 @@ namespace PasswordManagerAccess.ZohoVault
                     session.Dispose();
                 else
                     LogOut(session, storage);
+            }
+        }
+
+        internal static Session LogIn(Func<IRestTransport, Session> logIn)
+        {
+            var transport = new RestTransport();
+            try
+            {
+                return logIn(transport);
+            }
+            catch (Exception)
+            {
+                transport.Dispose();
+                throw;
             }
         }
 
@@ -160,7 +189,7 @@ namespace PasswordManagerAccess.ZohoVault
                 try
                 {
                     // Test if the session is valid and get auth info in the process
-                    var authInfo = RequestAuthInfo(cookies, userInfo.Domain, rest);
+                    var authInfo = RequestAuthInfo(cookies, accessToken: null, userInfo.Domain, rest);
 
                     // Derive and verify the vault key. It's stored in the session object for later use.
                     var vaultKey = DeriveAndVerifyVaultKey(credentials.Passphrase, authInfo);
@@ -179,9 +208,18 @@ namespace PasswordManagerAccess.ZohoVault
             throw new InternalErrorException("Logical error");
         }
 
-        //
-        // Internal
-        //
+        internal static Session LogIn(OAuthCredentials credentials, IUi ui, ISecureStorage storage, IRestTransport transport)
+        {
+            var rest = new RestClient(transport, defaultHeaders: Headers);
+
+            var accessToken = GetOrRefreshAccessToken(credentials.Region, ui, storage, rest);
+
+            // GET_LOGIN returns the KDF params regardless of auth mechanism. Then we pass the access token instead of cookies.
+            var authInfo = RequestAuthInfo(cookies: null, accessToken, credentials.Region, rest);
+            var vaultKey = DeriveAndVerifyVaultKey(credentials.Passphrase, authInfo);
+
+            return new Session(accessToken, credentials.Region, rest, transport, vaultKey);
+        }
 
         // Use https://accounts.zoho.eu/oauth/serverinfo to find all domains
         internal static string UrlToDomain(string url)
@@ -435,9 +473,11 @@ namespace PasswordManagerAccess.ZohoVault
             }
         }
 
-        internal static AuthInfo RequestAuthInfo(HttpCookies cookies, string domain, RestClient rest)
+        // Exactly one of `cookies` or `accessToken` is expected to be non-null. Password flow
+        // passes cookies; OAuth passes an access token.
+        internal static AuthInfo RequestAuthInfo(HttpCookies cookies, string accessToken, string domain, RestClient rest)
         {
-            var info = GetWrapped<R.AuthInfo>(AuthInfoUrl(domain), cookies, rest);
+            var info = GetWrapped<R.AuthInfo>(AuthInfoUrl(domain), cookies, accessToken, rest);
 
             if (info.KdfMethod != "PBKDF2_AES")
                 throw new UnsupportedFeatureException($"KDF method '{info.KdfMethod}' is not supported");
@@ -445,12 +485,17 @@ namespace PasswordManagerAccess.ZohoVault
             return new AuthInfo(info.Iterations, info.Salt.ToBytes(), info.Passphrase.Decode64());
         }
 
-        internal static R.Vault FetchVault(HttpCookies cookies, string domain, RestClient rest, int limit = -1) =>
-            GetWrapped<R.Vault>(VaultUrl(domain, limit), cookies, rest);
+        internal static R.Vault FetchVault(Session session, int limit = -1) =>
+            GetWrapped<R.Vault>(VaultUrl(session.Domain, limit), session.Cookies, session.AccessToken, session.Rest);
 
-        internal static OneOf<R.SingleSecret, NoItem> FetchSecret(HttpCookies cookies, string domain, string itemId, RestClient rest)
+        internal static OneOf<R.SingleSecret, NoItem> FetchSecret(Session session, string itemId)
         {
-            var response = rest.Get<R.ResponseEnvelope<R.SingleSecret>>(SecretUrl(domain, itemId), cookies: cookies);
+            var headers = session.AccessToken != null ? AuthHeader(session.AccessToken) : null;
+            var response = session.Rest.Get<R.ResponseEnvelope<R.SingleSecret>>(
+                SecretUrl(session.Domain, itemId),
+                headers: headers,
+                cookies: session.Cookies
+            );
             if (IsSuccessful(response))
                 return response.Data.Payload;
 
@@ -461,11 +506,7 @@ namespace PasswordManagerAccess.ZohoVault
             throw MakeErrorOnFailedRequest(response);
         }
 
-        internal static byte[] GetSharingKey(Session session)
-        {
-            var vaultResponse = FetchVault(session.Cookies, session.Domain, session.Rest, 0);
-            return DecryptSharingKey(vaultResponse, session.VaultKey);
-        }
+        internal static byte[] GetSharingKey(Session session) => DecryptSharingKey(FetchVault(session, 0), session.VaultKey);
 
         internal record Secret(string Id, string Name, string Url, string Note, string Data, string IsShared);
 
@@ -564,15 +605,18 @@ namespace PasswordManagerAccess.ZohoVault
             }
         }
 
-        internal static T GetWrapped<T>(string url, HttpCookies cookies, RestClient rest)
+        // Exactly one of `cookies` or `accessToken` is expected to be non-null.
+        internal static T GetWrapped<T>(string url, HttpCookies cookies, string accessToken, RestClient rest)
         {
-            // GET
-            var response = rest.Get<R.ResponseEnvelope<T>>(url, cookies: cookies);
+            var headers = accessToken != null ? AuthHeader(accessToken) : null;
+            var response = rest.Get<R.ResponseEnvelope<T>>(url, headers: headers, cookies: cookies);
             if (!IsSuccessful(response))
                 throw MakeErrorOnFailedRequest(response);
 
             return response.Data.Payload;
         }
+
+        private static HttpHeaders AuthHeader(string accessToken) => new() { ["Authorization"] = $"Zoho-oauthtoken {accessToken}" };
 
         internal static R.StatusError GetError(R.Status status)
         {
