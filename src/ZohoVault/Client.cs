@@ -608,6 +608,176 @@ namespace PasswordManagerAccess.ZohoVault
         }
 
         //
+        // OAuth 2.0 device flow
+        //
+
+        internal static string GetOrRefreshAccessToken(string region, IUi ui, ISecureStorage storage, RestClient rest)
+        {
+            var stored = LoadOAuthTokens(storage);
+
+            // Region change invalidates any stored tokens; wipe them.
+            if (stored != null && stored.Region != region)
+            {
+                EraseOAuthTokens(storage);
+                stored = null;
+            }
+
+            // Cached access token still good? Leave a 60-second safety margin to avoid racing the expiry.
+            if (stored != null && !stored.AccessToken.IsNullOrEmpty() && stored.AccessTokenExpiresAt - 60_000 > Os.UnixMilliseconds())
+                return stored.AccessToken;
+
+            // Try to refresh.
+            if (stored != null && !stored.RefreshToken.IsNullOrEmpty())
+            {
+                try
+                {
+                    var refreshed = RefreshAccessToken(stored.RefreshToken, region, rest);
+                    var updated = stored with
+                    {
+                        AccessToken = refreshed.AccessToken,
+                        AccessTokenExpiresAt = Os.UnixMilliseconds() + refreshed.ExpiresInSec * 1000L,
+                    };
+                    SaveOAuthTokens(storage, updated);
+                    return updated.AccessToken;
+                }
+                catch (BaseException)
+                {
+                    // Refresh token is gone (revoked, expired in some future world, or stale). Drop it
+                    // and fall through to a fresh device-flow login.
+                    EraseOAuthTokens(storage);
+                }
+            }
+
+            // Full device flow.
+            var deviceCode = RequestDeviceCode(region, rest);
+            ui.AuthorizeOAuth(deviceCode.VerificationUrl, deviceCode.UserCode);
+            var tokens = PollForDeviceToken(deviceCode, region, rest);
+
+            var fresh = new Model.OAuthTokens(
+                Region: region,
+                AccessToken: tokens.AccessToken,
+                AccessTokenExpiresAt: Os.UnixMilliseconds() + tokens.ExpiresInSec * 1000L,
+                RefreshToken: tokens.RefreshToken
+            );
+            SaveOAuthTokens(storage, fresh);
+            return fresh.AccessToken;
+        }
+
+        internal static R.DeviceCode RequestDeviceCode(string region, RestClient rest)
+        {
+            var response = rest.PostForm<R.DeviceCode>(
+                DeviceCodeUrl(region),
+                new PostParameters
+                {
+                    ["scope"] = OAuthScopes,
+                    ["client_id"] = OAuthClientId,
+                    ["grant_type"] = "device_request",
+                    ["access_type"] = "offline",
+                }
+            );
+
+            if (!response.IsSuccessful)
+                throw MakeErrorOnFailedRequest(response);
+
+            return response.Data;
+        }
+
+        internal static R.OAuthToken PollForDeviceToken(R.DeviceCode deviceCode, string region, RestClient rest)
+        {
+            // Zoho's `interval` and `expires_in` are in milliseconds despite the OAuth spec saying seconds.
+            var intervalMs = (int)Math.Max(deviceCode.PollIntervalMs, 1000);
+            var deadline = Os.UnixMilliseconds() + deviceCode.ExpiresInMs;
+
+            while (Os.UnixMilliseconds() < deadline)
+            {
+                System.Threading.Thread.Sleep(intervalMs);
+
+                var response = rest.PostForm<R.OAuthToken>(
+                    DeviceTokenUrl(region),
+                    new PostParameters
+                    {
+                        ["code"] = deviceCode.Code,
+                        ["client_id"] = OAuthClientId,
+                        ["client_secret"] = OAuthClientSecret,
+                        ["grant_type"] = "device_token",
+                    }
+                );
+
+                if (!response.IsSuccessful)
+                    throw MakeErrorOnFailedRequest(response);
+
+                var payload = response.Data;
+                if (!payload.AccessToken.IsNullOrEmpty())
+                    return payload;
+
+                switch (payload.Error)
+                {
+                    case "authorization_pending":
+                        continue;
+                    case "slow_down":
+                        intervalMs += 1000;
+                        continue;
+                    case "access_denied":
+                        throw new CanceledMultiFactorException("User denied the OAuth authorization request");
+                    case "expired_token":
+                        throw new InternalErrorException("Device code expired before the user approved it");
+                    default:
+                        throw MakeInvalidResponseError($"OAuth device-token poll failed with error '{payload.Error}'");
+                }
+            }
+
+            throw new InternalErrorException("Device code expired before the user approved it");
+        }
+
+        internal static R.OAuthToken RefreshAccessToken(string refreshToken, string region, RestClient rest)
+        {
+            var response = rest.PostForm<R.OAuthToken>(
+                RefreshTokenUrl(region),
+                new PostParameters
+                {
+                    ["refresh_token"] = refreshToken,
+                    ["client_id"] = OAuthClientId,
+                    ["client_secret"] = OAuthClientSecret,
+                    ["grant_type"] = "refresh_token",
+                }
+            );
+
+            if (!response.IsSuccessful)
+                throw MakeErrorOnFailedRequest(response);
+
+            var payload = response.Data;
+            if (payload.AccessToken.IsNullOrEmpty())
+                throw MakeInvalidResponseError($"OAuth refresh failed with error '{payload.Error}'");
+
+            return payload;
+        }
+
+        internal static Model.OAuthTokens LoadOAuthTokens(ISecureStorage storage)
+        {
+            var json = storage.LoadString(OAuthTokensKey);
+            if (json.IsNullOrEmpty())
+                return null;
+            try
+            {
+                return JsonConvert.DeserializeObject<Model.OAuthTokens>(json);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        internal static void SaveOAuthTokens(ISecureStorage storage, Model.OAuthTokens tokens)
+        {
+            storage.StoreString(OAuthTokensKey, JsonConvert.SerializeObject(tokens));
+        }
+
+        internal static void EraseOAuthTokens(ISecureStorage storage)
+        {
+            storage.StoreString(OAuthTokensKey, null);
+        }
+
+        //
         // Private
         //
 
@@ -736,5 +906,29 @@ namespace PasswordManagerAccess.ZohoVault
         private const string RememberMeTokenKey = "remember-me-token-key";
         private const string RememberMeTokenValue = "remember-me-token-value";
         private const string Cookies = "cookies";
+
+        //
+        // OAuth 2.0 device flow
+        //
+
+        private static string DeviceCodeUrl(string domain) => $"https://accounts.{domain}/oauth/v3/device/code";
+
+        private static string DeviceTokenUrl(string domain) => $"https://accounts.{domain}/oauth/v3/device/token";
+
+        private static string RefreshTokenUrl(string domain) => $"https://accounts.{domain}/oauth/v2/token";
+
+        // Embedded credentials from Zoho's official Vault CLI. They're shipped in the public binary,
+        // so treating them as a "public client" is consistent with how Zoho designed their device flow.
+        // A production distribution should register its own OAuth client with Zoho and swap these out.
+        private const string OAuthClientId = "1004.TY5ZEKIP84H0627578LGYY18TZLB2H";
+        private const string OAuthClientSecret = "35d15c880d053987150acfc0b88710996a981c0cfa";
+
+        // Exact scope string the official CLI requests (read/write to user + secrets). Trimming it to
+        // .READ-only isn't accepted by the server — confirmed via live testing.
+        private const string OAuthScopes =
+            "ZohoVault.user.READ,ZohoVault.user.UPDATE,ZohoVault.user.CREATE,ZohoVault.user.DELETE,"
+            + "ZohoVault.secrets.READ,ZohoVault.secrets.UPDATE,ZohoVault.secrets.CREATE,ZohoVault.secrets.DELETE";
+
+        private const string OAuthTokensKey = "oauth-tokens";
     }
 }

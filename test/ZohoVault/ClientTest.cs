@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System;
 using System.Collections.Generic;
 using System.Net;
 using Newtonsoft.Json;
@@ -671,8 +672,172 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         //
+        // OAuth 2.0 device flow
+        //
+
+        [Fact]
+        public void RequestDeviceCode_parses_challenge_response()
+        {
+            // Arrange
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-device-code-response"))
+                .ExpectUrl("https://accounts.zoho.com/oauth/v3/device/code")
+                .ExpectContent("grant_type=device_request");
+
+            // Act
+            var dc = Client.RequestDeviceCode("zoho.com", flow);
+
+            // Assert
+            dc.UserCode.ShouldBe("TEST-1234");
+            dc.Code.ShouldStartWith("1004.");
+            dc.VerificationUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode?");
+        }
+
+        [Fact]
+        public void PollForDeviceToken_returns_tokens_on_success()
+        {
+            // Arrange — one pending then success
+            var dc = JsonConvert.DeserializeObject<R.DeviceCode>(GetFixture("oauth-device-code-response"))!;
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-token-pending-response"))
+                .Post(GetFixture("oauth-token-success-response"))
+                .ExpectContent("grant_type=device_token");
+
+            // Act
+            var tokens = Client.PollForDeviceToken(dc, "zoho.com", flow);
+
+            // Assert
+            tokens.AccessToken.ShouldBe("1004.access_token_abc.123");
+            tokens.RefreshToken.ShouldBe("1004.refresh_token_xyz.456");
+            tokens.ExpiresInSec.ShouldBe(3600);
+        }
+
+        [Fact]
+        public void RefreshAccessToken_returns_new_access_token()
+        {
+            // Arrange
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-refresh-success-response"))
+                .ExpectUrl("https://accounts.zoho.eu/oauth/v2/token")
+                .ExpectContent("grant_type=refresh_token")
+                .ExpectContent("refresh_token=some-refresh");
+
+            // Act
+            var tokens = Client.RefreshAccessToken("some-refresh", "zoho.eu", flow);
+
+            // Assert
+            tokens.AccessToken.ShouldBe("1004.refreshed_access.789");
+        }
+
+        [Fact]
+        public void GetOrRefreshAccessToken_returns_cached_token_when_fresh()
+        {
+            // Arrange — cached access token not yet expired
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens(
+                    Region: "zoho.com",
+                    AccessToken: "cached-token",
+                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken: null
+                )
+            );
+            var flow = new RestFlow(); // expect no HTTP calls
+
+            // Act
+            var token = Client.GetOrRefreshAccessToken("zoho.com", null, storage, flow);
+
+            // Assert
+            token.ShouldBe("cached-token");
+        }
+
+        [Fact]
+        public void GetOrRefreshAccessToken_refreshes_when_cached_is_expired()
+        {
+            // Arrange — cached token already expired, refresh token present
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens(
+                    Region: "zoho.com",
+                    AccessToken: "stale-token",
+                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                    RefreshToken: "refresh"
+                )
+            );
+            var flow = new RestFlow().Post(GetFixture("oauth-refresh-success-response"));
+
+            // Act
+            var token = Client.GetOrRefreshAccessToken("zoho.com", null, storage, flow);
+
+            // Assert
+            token.ShouldBe("1004.refreshed_access.789");
+            Client.LoadOAuthTokens(storage).AccessToken.ShouldBe("1004.refreshed_access.789");
+        }
+
+        [Fact]
+        public void GetOrRefreshAccessToken_runs_device_flow_when_no_tokens_stored()
+        {
+            // Arrange — empty storage means first-time device flow
+            var storage = new MemoryStorage();
+            var flow = new RestFlow().Post(GetFixture("oauth-device-code-response")).Post(GetFixture("oauth-token-success-response"));
+            var ui = new RecordingOAuthUi();
+
+            // Act
+            var token = Client.GetOrRefreshAccessToken("zoho.com", ui, storage, flow);
+
+            // Assert
+            token.ShouldBe("1004.access_token_abc.123");
+            ui.PresentedUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode?");
+            ui.PresentedCode.ShouldBe("TEST-1234");
+            var saved = Client.LoadOAuthTokens(storage);
+            saved.RefreshToken.ShouldBe("1004.refresh_token_xyz.456");
+            saved.Region.ShouldBe("zoho.com");
+        }
+
+        [Fact]
+        public void GetOrRefreshAccessToken_wipes_tokens_when_region_changes()
+        {
+            // Arrange — stored tokens belong to a different region
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens(
+                    Region: "zoho.eu",
+                    AccessToken: "old-access",
+                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken: "old-refresh"
+                )
+            );
+            var flow = new RestFlow().Post(GetFixture("oauth-device-code-response")).Post(GetFixture("oauth-token-success-response"));
+            var ui = new RecordingOAuthUi();
+
+            // Act
+            var token = Client.GetOrRefreshAccessToken("zoho.com", ui, storage, flow);
+
+            // Assert
+            token.ShouldBe("1004.access_token_abc.123");
+            Client.LoadOAuthTokens(storage).Region.ShouldBe("zoho.com");
+        }
+
+        //
         // Helpers
         //
+
+        private class RecordingOAuthUi : IUi
+        {
+            public string PresentedUrl { get; private set; }
+            public string PresentedCode { get; private set; }
+
+            public void AuthorizeOAuth(string verificationUrl, string userCode)
+            {
+                PresentedUrl = verificationUrl;
+                PresentedCode = userCode;
+            }
+
+            public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
+        }
 
         private static MemoryStorage GetStorage()
         {
