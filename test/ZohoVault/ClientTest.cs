@@ -26,7 +26,12 @@ namespace PasswordManagerAccess.Test.ZohoVault
         {
             // Act
             var vault = Client.Open(
-                new Credentials(Username, Password, TestData.Passphrase),
+                new Credentials
+                {
+                    Username = Username,
+                    Password = Password,
+                    Passphrase = TestData.Passphrase,
+                },
                 new Settings { KeepSession = true },
                 null,
                 GetStorage(),
@@ -59,7 +64,18 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var storage = GetStorage();
 
             // Act
-            Client.Open(new Credentials(Username, Password, TestData.Passphrase), new Settings { KeepSession = true }, null, storage, MakeFullFlow());
+            Client.Open(
+                new Credentials
+                {
+                    Username = Username,
+                    Password = Password,
+                    Passphrase = TestData.Passphrase,
+                },
+                new Settings { KeepSession = true },
+                null,
+                storage,
+                MakeFullFlow()
+            );
 
             // Assert
             storage.Values["cookies"].ShouldNotBeEmpty();
@@ -73,7 +89,12 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act
             Client.Open(
-                new Credentials(Username, Password, TestData.Passphrase),
+                new Credentials
+                {
+                    Username = Username,
+                    Password = Password,
+                    Passphrase = TestData.Passphrase,
+                },
                 new Settings { KeepSession = false },
                 null,
                 storage,
@@ -98,7 +119,18 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .Get(""); // Logout
 
             // Act
-            var vault = Client.Open(new Credentials(Username, Password, TestData.Passphrase), new Settings(), null, GetStorage(), flow);
+            var vault = Client.Open(
+                new Credentials
+                {
+                    Username = Username,
+                    Password = Password,
+                    Passphrase = TestData.Passphrase,
+                },
+                new Settings(),
+                null,
+                GetStorage(),
+                flow
+            );
 
             // Assert
             var accounts = vault.Accounts;
@@ -861,7 +893,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act
             var vault = Client.Open(
-                new OAuthCredentials(Region.Us, TestData.Passphrase),
+                new OAuthCredentials { Region = Region.Us, Passphrase = TestData.Passphrase },
                 new Settings { KeepSession = true },
                 ui: null!,
                 storage,

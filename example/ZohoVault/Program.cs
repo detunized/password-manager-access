@@ -78,7 +78,12 @@ namespace PasswordManagerAccess.Example.ZohoVault
             string totpSecret;
             config.TryGetValue("google-auth-totp-secret", out totpSecret);
 
-            var credentials = new Credentials(Username: config["username"], Password: config["password"], Passphrase: config["passphrase"]);
+            var credentials = new Credentials
+            {
+                Username = config["username"],
+                Password = config["password"],
+                Passphrase = config["passphrase"],
+            };
             var ui = new TextUi(totpSecret);
             var storage = new PlainStorage();
 
