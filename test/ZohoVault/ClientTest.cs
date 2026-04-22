@@ -270,6 +270,24 @@ namespace PasswordManagerAccess.Test.ZohoVault
             );
         }
 
+        [Theory]
+        [InlineData(Region.Us, "zoho.com")]
+        [InlineData(Region.Eu, "zoho.eu")]
+        [InlineData(Region.Au, "zoho.com.au")]
+        [InlineData(Region.Sg, "zoho.sg")]
+        [InlineData(Region.In, "zoho.in")]
+        [InlineData(Region.InEc, "zohohq.in")]
+        [InlineData(Region.Jp, "zoho.jp")]
+        [InlineData(Region.Uk, "zoho.uk")]
+        [InlineData(Region.Ca, "zohocloud.ca")]
+        [InlineData(Region.Sa, "zoho.sa")]
+        public void DomainOf_matches_serverinfo(Region region, string expected)
+        {
+            // Assert
+            Client.DomainOf(region).ShouldBe(expected);
+            Client.UrlToDomain($"https://accounts.{expected}/whatever").ShouldBe(expected);
+        }
+
         [Fact]
         public void RequestToken_makes_GET_request_and_returns_token()
         {
@@ -736,12 +754,13 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
-                new Model.OAuthTokens(
-                    Region: "zoho.com",
-                    AccessToken: "cached-token",
-                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
-                    RefreshToken: null
-                )
+                new Model.OAuthTokens
+                {
+                    Domain = "zoho.com",
+                    AccessToken = "cached-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken = "unused",
+                }
             );
             var flow = new RestFlow(); // expect no HTTP calls
 
@@ -759,12 +778,13 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
-                new Model.OAuthTokens(
-                    Region: "zoho.com",
-                    AccessToken: "stale-token",
-                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
-                    RefreshToken: "refresh"
-                )
+                new Model.OAuthTokens
+                {
+                    Domain = "zoho.com",
+                    AccessToken = "stale-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                    RefreshToken = "refresh",
+                }
             );
             var flow = new RestFlow().Post(GetFixture("oauth-refresh-success-response"));
 
@@ -793,7 +813,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             ui.PresentedCode.ShouldBe("TEST-1234");
             var saved = Client.LoadOAuthTokens(storage);
             saved.RefreshToken.ShouldBe("1004.refresh_token_xyz.456");
-            saved.Region.ShouldBe("zoho.com");
+            saved.Domain.ShouldBe("zoho.com");
         }
 
         [Fact]
@@ -803,12 +823,13 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
-                new Model.OAuthTokens(
-                    Region: "zoho.eu",
-                    AccessToken: "old-access",
-                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
-                    RefreshToken: "old-refresh"
-                )
+                new Model.OAuthTokens
+                {
+                    Domain = "zoho.eu",
+                    AccessToken = "old-access",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken = "old-refresh",
+                }
             );
             var flow = new RestFlow().Post(GetFixture("oauth-device-code-response")).Post(GetFixture("oauth-token-success-response"));
             var ui = new RecordingOAuthUi();
@@ -818,7 +839,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Assert
             token.ShouldBe("1004.access_token_abc.123");
-            Client.LoadOAuthTokens(storage).Region.ShouldBe("zoho.com");
+            Client.LoadOAuthTokens(storage).Domain.ShouldBe("zoho.com");
         }
 
         [Fact]
@@ -828,18 +849,19 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
-                new Model.OAuthTokens(
-                    Region: DefaultDomain,
-                    AccessToken: "cached-token",
-                    AccessTokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
-                    RefreshToken: "refresh"
-                )
+                new Model.OAuthTokens
+                {
+                    Domain = DefaultDomain,
+                    AccessToken = "cached-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken = "refresh",
+                }
             );
             var flow = new RestFlow().Get(GetFixture("auth-info-response")).Get(GetFixture("vault-response"));
 
             // Act
             var vault = Client.Open(
-                new OAuthCredentials(DefaultDomain, TestData.Passphrase),
+                new OAuthCredentials(Region.Us, TestData.Passphrase),
                 new Settings { KeepSession = true },
                 ui: null!,
                 storage,

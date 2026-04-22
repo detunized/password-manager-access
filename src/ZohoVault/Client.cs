@@ -211,15 +211,33 @@ namespace PasswordManagerAccess.ZohoVault
         internal static Session LogIn(OAuthCredentials credentials, IUi ui, ISecureStorage storage, IRestTransport transport)
         {
             var rest = new RestClient(transport, defaultHeaders: Headers);
+            var domain = DomainOf(credentials.Region);
 
-            var accessToken = GetOrRefreshAccessToken(credentials.Region, ui, storage, rest);
+            var accessToken = GetOrRefreshAccessToken(domain, ui, storage, rest);
 
             // GET_LOGIN returns the KDF params regardless of auth mechanism. Then we pass the access token instead of cookies.
-            var authInfo = RequestAuthInfo(cookies: null, accessToken, credentials.Region, rest);
+            var authInfo = RequestAuthInfo(cookies: null, accessToken, domain, rest);
             var vaultKey = DeriveAndVerifyVaultKey(credentials.Passphrase, authInfo);
 
-            return new Session(accessToken, credentials.Region, rest, transport, vaultKey);
+            return new Session(accessToken, domain, rest, transport, vaultKey);
         }
+
+        // See https://accounts.zoho.eu/oauth/serverinfo
+        internal static string DomainOf(Region region) =>
+            region switch
+            {
+                Region.Us => "zoho.com",
+                Region.Eu => "zoho.eu",
+                Region.Au => "zoho.com.au",
+                Region.Sg => "zoho.sg",
+                Region.In => "zoho.in",
+                Region.InEc => "zohohq.in",
+                Region.Jp => "zoho.jp",
+                Region.Uk => "zoho.uk",
+                Region.Ca => "zohocloud.ca",
+                Region.Sa => "zoho.sa",
+                _ => throw new InternalErrorException($"Unknown Zoho region: {region}"),
+            };
 
         // Use https://accounts.zoho.eu/oauth/serverinfo to find all domains
         internal static string UrlToDomain(string url)
@@ -655,12 +673,12 @@ namespace PasswordManagerAccess.ZohoVault
         // OAuth 2.0 device flow
         //
 
-        internal static string GetOrRefreshAccessToken(string region, IUi ui, ISecureStorage storage, RestClient rest)
+        internal static string GetOrRefreshAccessToken(string domain, IUi ui, ISecureStorage storage, RestClient rest)
         {
             var stored = LoadOAuthTokens(storage);
 
-            // Region change invalidates any stored tokens; wipe them.
-            if (stored != null && stored.Region != region)
+            // Domain change invalidates any stored tokens; wipe them.
+            if (stored != null && stored.Domain != domain)
             {
                 EraseOAuthTokens(storage);
                 stored = null;
@@ -675,7 +693,7 @@ namespace PasswordManagerAccess.ZohoVault
             {
                 try
                 {
-                    var refreshed = RefreshAccessToken(stored.RefreshToken, region, rest);
+                    var refreshed = RefreshAccessToken(stored.RefreshToken, domain, rest);
                     var updated = stored with
                     {
                         AccessToken = refreshed.AccessToken,
@@ -693,24 +711,25 @@ namespace PasswordManagerAccess.ZohoVault
             }
 
             // Full device flow.
-            var deviceCode = RequestDeviceCode(region, rest);
+            var deviceCode = RequestDeviceCode(domain, rest);
             ui.AuthorizeOAuth(deviceCode.VerificationUrl, deviceCode.UserCode);
-            var tokens = PollForDeviceToken(deviceCode, region, rest);
+            var tokens = PollForDeviceToken(deviceCode, domain, rest);
 
-            var fresh = new Model.OAuthTokens(
-                Region: region,
-                AccessToken: tokens.AccessToken,
-                AccessTokenExpiresAt: Os.UnixMilliseconds() + tokens.ExpiresInSec * 1000L,
-                RefreshToken: tokens.RefreshToken
-            );
+            var fresh = new Model.OAuthTokens
+            {
+                Domain = domain,
+                AccessToken = tokens.AccessToken,
+                AccessTokenExpiresAt = Os.UnixMilliseconds() + tokens.ExpiresInSec * 1000L,
+                RefreshToken = tokens.RefreshToken,
+            };
             SaveOAuthTokens(storage, fresh);
             return fresh.AccessToken;
         }
 
-        internal static R.DeviceCode RequestDeviceCode(string region, RestClient rest)
+        internal static R.DeviceCode RequestDeviceCode(string domain, RestClient rest)
         {
             var response = rest.PostForm<R.DeviceCode>(
-                DeviceCodeUrl(region),
+                DeviceCodeUrl(domain),
                 new PostParameters
                 {
                     ["scope"] = OAuthScopes,
@@ -726,7 +745,7 @@ namespace PasswordManagerAccess.ZohoVault
             return response.Data;
         }
 
-        internal static R.OAuthToken PollForDeviceToken(R.DeviceCode deviceCode, string region, RestClient rest)
+        internal static R.OAuthToken PollForDeviceToken(R.DeviceCode deviceCode, string domain, RestClient rest)
         {
             // Zoho's `interval` and `expires_in` are in milliseconds despite the OAuth spec saying seconds.
             var intervalMs = (int)Math.Max(deviceCode.PollIntervalMs, 1000);
@@ -737,7 +756,7 @@ namespace PasswordManagerAccess.ZohoVault
                 System.Threading.Thread.Sleep(intervalMs);
 
                 var response = rest.PostForm<R.OAuthToken>(
-                    DeviceTokenUrl(region),
+                    DeviceTokenUrl(domain),
                     new PostParameters
                     {
                         ["code"] = deviceCode.Code,
@@ -773,10 +792,10 @@ namespace PasswordManagerAccess.ZohoVault
             throw new InternalErrorException("Device code expired before the user approved it");
         }
 
-        internal static R.OAuthToken RefreshAccessToken(string refreshToken, string region, RestClient rest)
+        internal static R.OAuthToken RefreshAccessToken(string refreshToken, string domain, RestClient rest)
         {
             var response = rest.PostForm<R.OAuthToken>(
-                RefreshTokenUrl(region),
+                RefreshTokenUrl(domain),
                 new PostParameters
                 {
                     ["refresh_token"] = refreshToken,

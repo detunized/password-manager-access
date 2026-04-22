@@ -1,14 +1,32 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+// All types here are for serialization only
+// ReSharper disable ClassNeverInstantiated.Global
+
 #nullable enable
+
+// TODO: Migrate to System.Text.Json
+using Newtonsoft.Json;
 
 namespace PasswordManagerAccess.ZohoVault;
 
 // TODO: migrate the rest of the DTOs from the Response namespace into this class.
 internal static class Model
 {
-    // Persisted to ISecureStorage under a single key. Holds all state needed to resume a headless
-    // OAuth 2.0 device-flow login between runs. `AccessTokenExpiresAt` is Unix milliseconds.
-    internal record OAuthTokens(string Region, string AccessToken, long AccessTokenExpiresAt, string RefreshToken);
+    // Persisted to ISecureStorage. AccessTokenExpiresAt is Unix milliseconds.
+    public record OAuthTokens
+    {
+        [JsonProperty("domain")]
+        public required string Domain { get; init; }
+
+        [JsonProperty("access_token")]
+        public required string AccessToken { get; init; }
+
+        [JsonProperty("access_token_expires_at")]
+        public required long AccessTokenExpiresAt { get; init; }
+
+        [JsonProperty("refresh_token")]
+        public required string RefreshToken { get; init; }
+    }
 }
