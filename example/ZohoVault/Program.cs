@@ -52,6 +52,23 @@ namespace PasswordManagerAccess.Example.ZohoVault
 
     static class Program
     {
+        // Accepts either the domain ("zoho.eu") or the enum name ("Eu"), case-insensitive.
+        static Region ParseRegion(string value) =>
+            value switch
+            {
+                "zoho.com" => Region.Us,
+                "zoho.eu" => Region.Eu,
+                "zoho.com.au" => Region.Au,
+                "zoho.sg" => Region.Sg,
+                "zoho.in" => Region.In,
+                "zohohq.in" => Region.InEc,
+                "zoho.jp" => Region.Jp,
+                "zoho.uk" => Region.Uk,
+                "zohocloud.ca" => Region.Ca,
+                "zoho.sa" => Region.Sa,
+                _ => Enum.Parse<Region>(value, ignoreCase: true),
+            };
+
         static void DumpAccount(Account account, string index)
         {
             Console.WriteLine(
@@ -75,23 +92,30 @@ namespace PasswordManagerAccess.Example.ZohoVault
         static void Main(string[] args)
         {
             var config = Util.ReadConfig();
-            string totpSecret;
-            config.TryGetValue("google-auth-totp-secret", out totpSecret);
+            config.TryGetValue("google-auth-totp-secret", out var totpSecret);
 
-            var credentials = new Credentials
-            {
-                Username = config["username"],
-                Password = config["password"],
-                Passphrase = config["passphrase"],
-            };
             var ui = new TextUi(totpSecret);
             var storage = new PlainStorage();
 
             Session session = null;
             try
             {
-                // Stage 1: LogIn
-                session = Client.LogIn(credentials, ui, storage);
+                // Stage 1: LogIn — pick OAuth when the config opts in, else use the password flow.
+                if (config.TryGetValue("auth", out var authMode) && authMode == "oauth")
+                {
+                    var oauthCreds = new OAuthCredentials { Region = ParseRegion(config["region"]), Passphrase = config["passphrase"] };
+                    session = Client.LogIn(oauthCreds, ui, storage);
+                }
+                else
+                {
+                    var credentials = new Credentials
+                    {
+                        Username = config["username"],
+                        Password = config["password"],
+                        Passphrase = config["passphrase"],
+                    };
+                    session = Client.LogIn(credentials, ui, storage);
+                }
 
                 // Enable this to get a single item from the vault
                 var getSingleItem = true;
