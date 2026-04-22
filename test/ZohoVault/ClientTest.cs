@@ -692,6 +692,8 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
         private class CancellingUi : IUi
         {
+            public void AuthorizeOAuth(string verificationUrl, string userCode) { }
+
             public Passcode ProvideGoogleAuthPasscode()
             {
                 return Passcode.Cancel;
@@ -700,6 +702,8 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
         private class OtpProvidingUi : IUi
         {
+            public void AuthorizeOAuth(string verificationUrl, string userCode) { }
+
             public Passcode ProvideGoogleAuthPasscode()
             {
                 return new Passcode("1337", true);

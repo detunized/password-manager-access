@@ -5,7 +5,14 @@ namespace PasswordManagerAccess.ZohoVault.Ui
 {
     public interface IUi
     {
-        // To cancel return Passcode.Cancel
+        // Opens `verificationUrl` in a browser so the user can sign in to Zoho and approve this
+        // device. `userCode` is displayed on the Zoho approval page for the user to confirm; it's
+        // also already embedded in the URL, so opening the URL is usually enough. The library
+        // polls for approval in parallel, so this method can return immediately — throw (or
+        // Environment.Exit) to abort.
+        void AuthorizeOAuth(string verificationUrl, string userCode);
+
+        // To cancel return Passcode.Cancel. TODO: remove once the OAuth migration is complete.
         public abstract Passcode ProvideGoogleAuthPasscode();
     }
 
