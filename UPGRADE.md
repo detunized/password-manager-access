@@ -1,5 +1,32 @@
 # Upgrade notes
 
+## To 33.1.0
+
+### ZohoVault
+
+Fully backwards compatible for the username/password path. The new OAuth path is opt-in via a
+separate `Client.LogIn` overload that takes `OAuthCredentials`:
+
+```cs
+var session = Client.LogIn(
+    new OAuthCredentials { Region = Region.Eu, Passphrase = passphrase },
+    ui,
+    storage);
+```
+
+This login method impersonates the official Zoho Vault CLI. It will appear like the user is using
+the CLI. It contains an interactive browser-based OAuth flow to obtain the initial permission. After
+that the tokens can be refreshed without user interaction.
+
+Weirdly enough, the username is not required since the user would have to log in interactively into
+their account in the browser.
+
+On the interactive flow (usually the first run) the library calls
+`IUi.AuthorizeOAuth(verificationUrl, libraryDone)` and expects the UI to open the URL in a browser
+and block until `libraryDone` fires. Returning from the method before `libraryDone` fires is
+interpreted as a user-initiated cancel. Subsequent runs reuse the cached refresh token and do not
+prompt the user. Use `example/ZohoVaultAvalonia` as a reference.
+
 ## To 33.0.0
 
 ### 1Password

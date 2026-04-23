@@ -1,5 +1,10 @@
 # Changelog
 
+## 33.1.0
+  - ZohoVault: added OAuth 2.0 device-flow login via `Client.LogIn(OAuthCredentials, ...)` to
+    impersonate ZohoVault CLI (see UPGRADE.md for upgrading instructions)
+  - ZohoVault: new Avalonia example with embedded WebView for the OAuth approval step
+
 ## 33.0.0
   - 1Password: examples updated to reflect the API changes
 
