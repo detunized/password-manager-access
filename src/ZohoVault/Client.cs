@@ -64,7 +64,6 @@ namespace PasswordManagerAccess.ZohoVault
             {
                 // OAuth sessions have no server-side logout. The access token expires in ~1 h on
                 // its own, and the refresh token stays in storage so the next login is headless.
-                // Call EraseStoredTokens(storage) to force a fresh login.
                 if (session.AccessToken == null)
                 {
                     EraseCookies(storage);
@@ -76,10 +75,6 @@ namespace PasswordManagerAccess.ZohoVault
                 session.Dispose();
             }
         }
-
-        // Convenience: wipe all OAuth tokens from storage. The next OAuth login will re-run the
-        // device flow. Does not touch password-flow cookies.
-        public static void EraseStoredTokens(ISecureStorage storage) => EraseOAuthTokens(storage);
 
         public static OneOf<Account, NoItem> GetItem(string itemId, Session session)
         {
