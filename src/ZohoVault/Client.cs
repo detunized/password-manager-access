@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using OneOf;
@@ -685,7 +686,7 @@ namespace PasswordManagerAccess.ZohoVault
             }
 
             // Cached access token still good? Leave a 60-second safety margin to avoid racing the expiry.
-            if (stored != null && !stored.AccessToken.IsNullOrEmpty() && stored.AccessTokenExpiresAt - 60_000 > Os.UnixMilliseconds())
+            if (stored != null && !stored.AccessToken.IsNullOrEmpty() && stored.AccessTokenExpiresAt - TokenRefreshThreshold > Os.UnixMilliseconds())
                 return stored.AccessToken;
 
             // Try to refresh.
@@ -710,10 +711,10 @@ namespace PasswordManagerAccess.ZohoVault
                 }
             }
 
-            // Full device flow.
+            // Full device flow. Polling runs on a worker thread so the UI can block (e.g. show a
+            // modal dialog) and signal cancellation by returning before `uiCts` fires.
             var deviceCode = RequestDeviceCode(domain, rest);
-            ui.AuthorizeOAuth(deviceCode.VerificationUrl);
-            var tokens = PollForDeviceToken(deviceCode, domain, rest);
+            var tokens = RunDeviceFlow(deviceCode, domain, rest, ui);
 
             var fresh = new Model.OAuthTokens
             {
@@ -724,6 +725,53 @@ namespace PasswordManagerAccess.ZohoVault
             };
             SaveOAuthTokens(storage, fresh);
             return fresh.AccessToken;
+        }
+
+        private static R.OAuthToken RunDeviceFlow(R.DeviceCode deviceCode, string domain, RestClient rest, IUi ui)
+        {
+            using var pollCts = new CancellationTokenSource();
+            using var uiCts = new CancellationTokenSource();
+
+            R.OAuthToken tokens = null;
+            Exception pollError = null;
+            var pollThread = new Thread(() =>
+            {
+                try
+                {
+                    tokens = PollForDeviceToken(deviceCode, domain, rest, pollCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // Ignore
+                }
+                catch (Exception e)
+                {
+                    pollError = e;
+                }
+                finally
+                {
+                    uiCts.Cancel();
+                }
+            });
+            pollThread.Start();
+
+            try
+            {
+                ui.AuthorizeOAuth(deviceCode.VerificationUrl, uiCts.Token);
+            }
+            finally
+            {
+                pollCts.Cancel();
+                pollThread.Join();
+            }
+
+            if (pollError != null)
+                throw pollError;
+
+            if (tokens == null)
+                throw new CanceledMultiFactorException("User canceled the OAuth authorization");
+
+            return tokens;
         }
 
         internal static R.DeviceCode RequestDeviceCode(string domain, RestClient rest)
@@ -745,7 +793,7 @@ namespace PasswordManagerAccess.ZohoVault
             return response.Data;
         }
 
-        internal static R.OAuthToken PollForDeviceToken(R.DeviceCode deviceCode, string domain, RestClient rest)
+        internal static R.OAuthToken PollForDeviceToken(R.DeviceCode deviceCode, string domain, RestClient rest, CancellationToken cancellationToken)
         {
             // Zoho's `interval` and `expires_in` are in milliseconds despite the OAuth spec saying seconds.
             var intervalMs = (int)Math.Max(deviceCode.PollIntervalMs, 1000);
@@ -753,7 +801,9 @@ namespace PasswordManagerAccess.ZohoVault
 
             while (Os.UnixMilliseconds() < deadline)
             {
-                System.Threading.Thread.Sleep(intervalMs);
+                // WaitOne returns true when the token is canceled (signaled), false on timeout.
+                if (cancellationToken.WaitHandle.WaitOne(intervalMs))
+                    throw new OperationCanceledException(cancellationToken);
 
                 var response = rest.PostForm<R.OAuthToken>(
                     DeviceTokenUrl(domain),
@@ -815,20 +865,8 @@ namespace PasswordManagerAccess.ZohoVault
             return payload;
         }
 
-        internal static Model.OAuthTokens LoadOAuthTokens(ISecureStorage storage)
-        {
-            var json = storage.LoadString(OAuthTokensKey);
-            if (json.IsNullOrEmpty())
-                return null;
-            try
-            {
-                return JsonConvert.DeserializeObject<Model.OAuthTokens>(json);
-            }
-            catch (JsonException)
-            {
-                return null;
-            }
-        }
+        internal static Model.OAuthTokens LoadOAuthTokens(ISecureStorage storage) =>
+            TryDeserializeJson<Model.OAuthTokens>(storage.LoadString(OAuthTokensKey), out var tokens) ? tokens : null;
 
         internal static void SaveOAuthTokens(ISecureStorage storage, Model.OAuthTokens tokens)
         {
@@ -993,5 +1031,8 @@ namespace PasswordManagerAccess.ZohoVault
             + "ZohoVault.secrets.READ,ZohoVault.secrets.UPDATE,ZohoVault.secrets.CREATE,ZohoVault.secrets.DELETE";
 
         private const string OAuthTokensKey = "oauth-tokens";
+
+        // Safety margin before actual expiry, so we don't race the server clock.
+        private const long TokenRefreshThreshold = 60_000;
     }
 }

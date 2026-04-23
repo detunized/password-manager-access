@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Net;
+using System.Threading;
 using Newtonsoft.Json;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.ZohoVault;
@@ -754,7 +755,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectContent("grant_type=device_token");
 
             // Act
-            var tokens = Client.PollForDeviceToken(dc, "zoho.com", flow);
+            var tokens = Client.PollForDeviceToken(dc, "zoho.com", flow, CancellationToken.None);
 
             // Assert
             tokens.AccessToken.ShouldBe("1004.access_token_abc.123");
@@ -874,6 +875,18 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
+        public void GetOrRefreshAccessToken_throws_when_user_cancels_before_approval()
+        {
+            // Arrange — device code issued, then the UI returns without waiting. No poll HTTP call is expected.
+            var storage = new MemoryStorage();
+            var flow = new RestFlow().Post(GetFixture("oauth-device-code-response"));
+            var ui = new CancellingOAuthUi();
+
+            // Act/Assert
+            Should.Throw<CanceledMultiFactorException>(() => Client.GetOrRefreshAccessToken("zoho.com", ui, storage, flow));
+        }
+
+        [Fact]
         public void Open_via_oauth_returns_accounts()
         {
             // Arrange — cached access token skips the device flow; GET_LOGIN + OPEN_VAULT follow.
@@ -912,7 +925,20 @@ namespace PasswordManagerAccess.Test.ZohoVault
         {
             public string PresentedUrl { get; private set; }
 
-            public void AuthorizeOAuth(string verificationUrl) => PresentedUrl = verificationUrl;
+            public void AuthorizeOAuth(string verificationUrl, CancellationToken libraryDone)
+            {
+                PresentedUrl = verificationUrl;
+                libraryDone.WaitHandle.WaitOne();
+            }
+
+            public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
+        }
+
+        // Returns immediately without waiting on `libraryDone` — simulates the user closing the
+        // browser before approval, which the library interprets as a cancel.
+        private class CancellingOAuthUi : IUi
+        {
+            public void AuthorizeOAuth(string verificationUrl, CancellationToken libraryDone) { }
 
             public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
         }

@@ -2,6 +2,7 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System;
+using System.Threading;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.Example.Common;
 using PasswordManagerAccess.ZohoVault;
@@ -18,12 +19,15 @@ namespace PasswordManagerAccess.Example.ZohoVault
             _totpSecret = totpSecret;
         }
 
-        public void AuthorizeOAuth(string verificationUrl)
+        public void AuthorizeOAuth(string verificationUrl, CancellationToken libraryDone)
         {
             Console.WriteLine();
             Console.WriteLine("Open the following URL in your browser and approve the device:");
             Console.WriteLine($"  {verificationUrl}");
-            Console.WriteLine("Waiting for approval...");
+            Console.WriteLine("Waiting for approval... (Ctrl-C to abort)");
+            // Block until the library finishes polling. Returning early is interpreted as
+            // a user-initiated cancel, so a console UI that has no dialog to close must wait.
+            libraryDone.WaitHandle.WaitOne();
         }
 
         public Passcode ProvideGoogleAuthPasscode()
