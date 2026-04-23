@@ -121,7 +121,7 @@ namespace PasswordManagerAccess.Example.ZohoVault
                 }
 
                 // Enable this to get a single item from the vault
-                var getSingleItem = true;
+                var getSingleItem = false;
 
                 if (getSingleItem)
                 {
