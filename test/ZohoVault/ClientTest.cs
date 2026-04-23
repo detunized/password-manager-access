@@ -784,20 +784,16 @@ namespace PasswordManagerAccess.Test.ZohoVault
         public void TryGetCachedAccessToken_returns_token_when_fresh()
         {
             // Arrange -- cached access token not yet expired
-            var storage = new MemoryStorage();
-            Client.SaveOAuthTokens(
-                storage,
-                new Model.OAuthTokens
-                {
-                    Domain = "zoho.com",
-                    AccessToken = "cached-token",
-                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
-                    RefreshToken = "unused",
-                }
-            );
+            var stored = new Model.OAuthTokens
+            {
+                Domain = "zoho.com",
+                AccessToken = "cached-token",
+                AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                RefreshToken = "unused",
+            };
 
             // Act
-            var token = Client.TryGetCachedAccessToken(storage);
+            var token = Client.TryGetCachedAccessToken(stored);
 
             // Assert
             token.ShouldBe("cached-token");
@@ -807,20 +803,16 @@ namespace PasswordManagerAccess.Test.ZohoVault
         public void TryGetCachedAccessToken_returns_null_when_expired()
         {
             // Arrange -- cached token already past its expiry
-            var storage = new MemoryStorage();
-            Client.SaveOAuthTokens(
-                storage,
-                new Model.OAuthTokens
-                {
-                    Domain = "zoho.com",
-                    AccessToken = "stale-token",
-                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
-                    RefreshToken = "refresh",
-                }
-            );
+            var stored = new Model.OAuthTokens
+            {
+                Domain = "zoho.com",
+                AccessToken = "stale-token",
+                AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                RefreshToken = "refresh",
+            };
 
             // Act
-            var token = Client.TryGetCachedAccessToken(storage);
+            var token = Client.TryGetCachedAccessToken(stored);
 
             // Assert
             token.ShouldBeNull();
@@ -831,20 +823,17 @@ namespace PasswordManagerAccess.Test.ZohoVault
         {
             // Arrange -- refresh token present; server responds with a new access token
             var storage = new MemoryStorage();
-            Client.SaveOAuthTokens(
-                storage,
-                new Model.OAuthTokens
-                {
-                    Domain = "zoho.com",
-                    AccessToken = "stale-token",
-                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
-                    RefreshToken = "refresh",
-                }
-            );
+            var stored = new Model.OAuthTokens
+            {
+                Domain = "zoho.com",
+                AccessToken = "stale-token",
+                AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                RefreshToken = "refresh",
+            };
             var flow = new RestFlow().Post(GetFixture("oauth-refresh-success-response"));
 
             // Act
-            var token = Client.TryRefreshAccessToken("zoho.com", storage, flow);
+            var token = Client.TryRefreshAccessToken(stored, "zoho.com", storage, flow);
 
             // Assert
             token.ShouldBe("1004.refreshed_access.789");

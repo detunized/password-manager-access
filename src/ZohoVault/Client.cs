@@ -217,20 +217,23 @@ namespace PasswordManagerAccess.ZohoVault
             // Region change invalidates stored tokens.
             var stored = LoadOAuthTokens(storage);
             if (stored != null && stored.Domain != domain)
+            {
                 EraseOAuthTokens(storage);
+                stored = null;
+            }
 
             // 1. Try the cached access token. On rejection drop it but keep the refresh token.
-            var cached = TryGetCachedAccessToken(storage);
+            var cached = TryGetCachedAccessToken(stored);
             if (cached != null)
             {
                 if (TryCompleteOAuthLogin(cached, credentials.Passphrase, domain, rest, transport, out var session))
                     return session;
 
-                InvalidateAccessToken(storage);
+                stored = InvalidateAccessToken(stored, storage);
             }
 
             // 2. Exchange the refresh token for a new access token. On rejection wipe everything.
-            var refreshed = TryRefreshAccessToken(domain, storage, rest);
+            var refreshed = TryRefreshAccessToken(stored, domain, storage, rest);
             if (refreshed != null)
             {
                 if (TryCompleteOAuthLogin(refreshed, credentials.Passphrase, domain, rest, transport, out var session))
@@ -722,10 +725,8 @@ namespace PasswordManagerAccess.ZohoVault
         //
 
         // Returns the cached access token if it's still locally valid (within TokenRefreshThreshold of expiry).
-        internal static string TryGetCachedAccessToken(ISecureStorage storage)
+        internal static string TryGetCachedAccessToken(Model.OAuthTokens stored)
         {
-            var stored = LoadOAuthTokens(storage);
-
             if (stored == null || stored.AccessToken.IsNullOrEmpty())
                 return null;
 
@@ -735,11 +736,11 @@ namespace PasswordManagerAccess.ZohoVault
             return stored.AccessToken;
         }
 
-        // Exchanges the stored refresh token for a fresh access token. Returns null if there's no
-        // refresh token or the exchange fails -- in the latter case storage is wiped.
-        internal static string TryRefreshAccessToken(string domain, ISecureStorage storage, RestClient rest)
+        // Exchanges the stored refresh token for a fresh access token. Returns the access token on
+        // success or null if there's no refresh token or the exchange fails -- in the latter case
+        // storage is wiped.
+        internal static string TryRefreshAccessToken(Model.OAuthTokens stored, string domain, ISecureStorage storage, RestClient rest)
         {
-            var stored = LoadOAuthTokens(storage);
             if (stored == null || stored.RefreshToken.IsNullOrEmpty())
                 return null;
 
@@ -779,14 +780,15 @@ namespace PasswordManagerAccess.ZohoVault
         }
 
         // Clears the access token while preserving the refresh token, so the next attempt can
-        // exchange refresh for a new access token without going interactive.
-        internal static void InvalidateAccessToken(ISecureStorage storage)
+        // exchange refresh for a new access token without going interactive. Returns the updated model.
+        internal static Model.OAuthTokens InvalidateAccessToken(Model.OAuthTokens stored, ISecureStorage storage)
         {
-            var stored = LoadOAuthTokens(storage);
             if (stored == null)
-                return;
+                return null;
 
-            SaveOAuthTokens(storage, stored with { AccessToken = "", AccessTokenExpiresAt = 0 });
+            var updated = stored with { AccessToken = "", AccessTokenExpiresAt = 0 };
+            SaveOAuthTokens(storage, updated);
+            return updated;
         }
 
         internal static R.OAuthToken RunDeviceFlow(R.DeviceCode deviceCode, string domain, RestClient rest, IUi ui)
