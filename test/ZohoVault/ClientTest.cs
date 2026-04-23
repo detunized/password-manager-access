@@ -747,7 +747,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
         [Fact]
         public void PollForDeviceToken_returns_tokens_on_success()
         {
-            // Arrange — one pending then success
+            // Arrange -- one pending then success
             var dc = JsonConvert.DeserializeObject<R.DeviceCode>(GetFixture("oauth-device-code-response"))!;
             var flow = new RestFlow()
                 .Post(GetFixture("oauth-token-pending-response"))
@@ -781,9 +781,9 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
-        public void GetOrRefreshAccessToken_returns_cached_token_when_fresh()
+        public void TryGetCachedAccessToken_returns_token_when_fresh()
         {
-            // Arrange — cached access token not yet expired
+            // Arrange -- cached access token not yet expired
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
@@ -795,19 +795,41 @@ namespace PasswordManagerAccess.Test.ZohoVault
                     RefreshToken = "unused",
                 }
             );
-            var flow = new RestFlow(); // expect no HTTP calls
 
             // Act
-            var token = Client.GetOrRefreshAccessToken("zoho.com", null, storage, flow);
+            var token = Client.TryGetCachedAccessToken(storage);
 
             // Assert
             token.ShouldBe("cached-token");
         }
 
         [Fact]
-        public void GetOrRefreshAccessToken_refreshes_when_cached_is_expired()
+        public void TryGetCachedAccessToken_returns_null_when_expired()
         {
-            // Arrange — cached token already expired, refresh token present
+            // Arrange -- cached token already past its expiry
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens
+                {
+                    Domain = "zoho.com",
+                    AccessToken = "stale-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                    RefreshToken = "refresh",
+                }
+            );
+
+            // Act
+            var token = Client.TryGetCachedAccessToken(storage);
+
+            // Assert
+            token.ShouldBeNull();
+        }
+
+        [Fact]
+        public void TryRefreshAccessToken_returns_fresh_access_token()
+        {
+            // Arrange -- refresh token present; server responds with a new access token
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
@@ -822,7 +844,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Post(GetFixture("oauth-refresh-success-response"));
 
             // Act
-            var token = Client.GetOrRefreshAccessToken("zoho.com", null, storage, flow);
+            var token = Client.TryRefreshAccessToken("zoho.com", storage, flow);
 
             // Assert
             token.ShouldBe("1004.refreshed_access.789");
@@ -830,15 +852,15 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
-        public void GetOrRefreshAccessToken_runs_device_flow_when_no_tokens_stored()
+        public void RunDeviceFlowAndStore_returns_fresh_tokens_and_persists_them()
         {
-            // Arrange — empty storage means first-time device flow
+            // Arrange -- empty storage triggers a first-time device flow
             var storage = new MemoryStorage();
             var flow = new RestFlow().Post(GetFixture("oauth-device-code-response")).Post(GetFixture("oauth-token-success-response"));
             var ui = new RecordingOAuthUi();
 
             // Act
-            var token = Client.GetOrRefreshAccessToken("zoho.com", ui, storage, flow);
+            var token = Client.RunDeviceFlowAndStore("zoho.com", ui, flow, storage);
 
             // Assert
             token.ShouldBe("1004.access_token_abc.123");
@@ -849,9 +871,21 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
-        public void GetOrRefreshAccessToken_wipes_tokens_when_region_changes()
+        public void RunDeviceFlowAndStore_throws_when_user_cancels_before_approval()
         {
-            // Arrange — stored tokens belong to a different region
+            // Arrange -- device code issued, then the UI returns without waiting. No poll is expected.
+            var storage = new MemoryStorage();
+            var flow = new RestFlow().Post(GetFixture("oauth-device-code-response"));
+            var ui = new CancellingOAuthUi();
+
+            // Act/Assert
+            Should.Throw<CanceledMultiFactorException>(() => Client.RunDeviceFlowAndStore("zoho.com", ui, flow, storage));
+        }
+
+        [Fact]
+        public void LogIn_via_oauth_wipes_tokens_and_runs_device_flow_on_region_change()
+        {
+            // Arrange -- stored tokens belong to a different region than the one we're logging into
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
@@ -863,33 +897,24 @@ namespace PasswordManagerAccess.Test.ZohoVault
                     RefreshToken = "old-refresh",
                 }
             );
-            var flow = new RestFlow().Post(GetFixture("oauth-device-code-response")).Post(GetFixture("oauth-token-success-response"));
             var ui = new RecordingOAuthUi();
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-device-code-response"))
+                .Post(GetFixture("oauth-token-success-response"))
+                .Get(GetFixture("auth-info-response"));
 
             // Act
-            var token = Client.GetOrRefreshAccessToken("zoho.com", ui, storage, flow);
+            using var session = Client.LogIn(new OAuthCredentials { Region = Region.Us, Passphrase = TestData.Passphrase }, ui, storage, flow);
 
             // Assert
-            token.ShouldBe("1004.access_token_abc.123");
+            session.AccessToken.ShouldBe("1004.access_token_abc.123");
             Client.LoadOAuthTokens(storage).Domain.ShouldBe("zoho.com");
-        }
-
-        [Fact]
-        public void GetOrRefreshAccessToken_throws_when_user_cancels_before_approval()
-        {
-            // Arrange — device code issued, then the UI returns without waiting. No poll HTTP call is expected.
-            var storage = new MemoryStorage();
-            var flow = new RestFlow().Post(GetFixture("oauth-device-code-response"));
-            var ui = new CancellingOAuthUi();
-
-            // Act/Assert
-            Should.Throw<CanceledMultiFactorException>(() => Client.GetOrRefreshAccessToken("zoho.com", ui, storage, flow));
         }
 
         [Fact]
         public void Open_via_oauth_returns_accounts()
         {
-            // Arrange — cached access token skips the device flow; GET_LOGIN + OPEN_VAULT follow.
+            // Arrange -- cached access token skips the device flow; GET_LOGIN + OPEN_VAULT follow.
             var storage = new MemoryStorage();
             Client.SaveOAuthTokens(
                 storage,
@@ -917,6 +942,86 @@ namespace PasswordManagerAccess.Test.ZohoVault
             vault.Accounts[0].Name.ShouldBe("facebook");
         }
 
+        [Fact]
+        public void LogIn_via_oauth_recovers_when_cached_token_rejected_by_refreshing_silently()
+        {
+            // Arrange -- server rejects the cached access token; refresh must succeed without UI.
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens
+                {
+                    Domain = DefaultDomain,
+                    AccessToken = "cached-but-rejected",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken = "good-refresh",
+                }
+            );
+            var ui = new RecordingOAuthUi();
+            var flow = new RestFlow()
+                .Get(GetFixture("auth-info-invalid-ticket-response"))
+                .Post(GetFixture("oauth-refresh-success-response"))
+                .Get(GetFixture("auth-info-response"));
+
+            // Act
+            using var session = Client.LogIn(new OAuthCredentials { Region = Region.Us, Passphrase = TestData.Passphrase }, ui, storage, flow);
+
+            // Assert
+            session.AccessToken.ShouldBe("1004.refreshed_access.789");
+            ui.PresentedUrl.ShouldBeNull();
+        }
+
+        [Fact]
+        public void LogIn_via_oauth_falls_to_device_flow_when_both_cached_and_refreshed_are_rejected()
+        {
+            // Arrange -- cached rejected, refresh produces a token the server also rejects.
+            var storage = new MemoryStorage();
+            Client.SaveOAuthTokens(
+                storage,
+                new Model.OAuthTokens
+                {
+                    Domain = DefaultDomain,
+                    AccessToken = "cached-but-rejected",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                    RefreshToken = "stale-refresh",
+                }
+            );
+            var ui = new RecordingOAuthUi();
+            var flow = new RestFlow()
+                .Get(GetFixture("auth-info-invalid-ticket-response"))
+                .Post(GetFixture("oauth-refresh-success-response"))
+                .Get(GetFixture("auth-info-invalid-ticket-response"))
+                .Post(GetFixture("oauth-device-code-response"))
+                .Post(GetFixture("oauth-token-success-response"))
+                .Get(GetFixture("auth-info-response"));
+
+            // Act
+            using var session = Client.LogIn(new OAuthCredentials { Region = Region.Us, Passphrase = TestData.Passphrase }, ui, storage, flow);
+
+            // Assert
+            session.AccessToken.ShouldBe("1004.access_token_abc.123");
+            ui.PresentedUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode");
+        }
+
+        [Fact]
+        public void LogIn_via_oauth_throws_without_prompting_twice_when_device_flow_token_is_rejected()
+        {
+            // Arrange -- storage is empty, device flow runs, but the fresh token is rejected too.
+            // The user must not be prompted a second time.
+            var storage = new MemoryStorage();
+            var ui = new RecordingOAuthUi();
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-device-code-response"))
+                .Post(GetFixture("oauth-token-success-response"))
+                .Get(GetFixture("auth-info-invalid-ticket-response"));
+
+            // Act/Assert
+            Should.Throw<InternalErrorException>(
+                () => Client.LogIn(new OAuthCredentials { Region = Region.Us, Passphrase = TestData.Passphrase }, ui, storage, flow)
+            );
+            ui.PresentedUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode");
+        }
+
         //
         // Helpers
         //
@@ -934,7 +1039,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
         }
 
-        // Returns immediately without waiting on `libraryDone` — simulates the user closing the
+        // Returns immediately without waiting on `libraryDone` -- simulates the user closing the
         // browser before approval, which the library interprets as a cancel.
         private class CancellingOAuthUi : IUi
         {

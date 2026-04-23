@@ -103,7 +103,7 @@ namespace PasswordManagerAccess.Example.ZohoVault
             Session session = null;
             try
             {
-                // Stage 1: LogIn — pick OAuth when the config opts in, else use the password flow.
+                // Stage 1: LogIn -- pick OAuth when the config opts in, else use the password flow.
                 if (config.TryGetValue("auth", out var authMode) && authMode == "oauth")
                 {
                     var oauthCreds = new OAuthCredentials { Region = ParseRegion(config["region"]), Passphrase = config["passphrase"] };

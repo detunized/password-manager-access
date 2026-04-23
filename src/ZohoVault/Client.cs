@@ -214,13 +214,60 @@ namespace PasswordManagerAccess.ZohoVault
             var rest = new RestClient(transport, defaultHeaders: Headers);
             var domain = DomainOf(credentials.Region);
 
-            var accessToken = GetOrRefreshAccessToken(domain, ui, storage, rest);
+            // Region change invalidates stored tokens.
+            var stored = LoadOAuthTokens(storage);
+            if (stored != null && stored.Domain != domain)
+                EraseOAuthTokens(storage);
 
-            // GET_LOGIN returns the KDF params regardless of auth mechanism. Then we pass the access token instead of cookies.
-            var authInfo = RequestAuthInfo(cookies: null, accessToken, domain, rest);
-            var vaultKey = DeriveAndVerifyVaultKey(credentials.Passphrase, authInfo);
+            // 1. Try the cached access token. On rejection drop it but keep the refresh token.
+            var cached = TryGetCachedAccessToken(storage);
+            if (cached != null)
+            {
+                if (TryCompleteOAuthLogin(cached, credentials.Passphrase, domain, rest, transport, out var session))
+                    return session;
 
-            return new Session(accessToken, domain, rest, transport, vaultKey);
+                InvalidateAccessToken(storage);
+            }
+
+            // 2. Exchange the refresh token for a new access token. On rejection wipe everything.
+            var refreshed = TryRefreshAccessToken(domain, storage, rest);
+            if (refreshed != null)
+            {
+                if (TryCompleteOAuthLogin(refreshed, credentials.Passphrase, domain, rest, transport, out var session))
+                    return session;
+
+                EraseOAuthTokens(storage);
+            }
+
+            // 3. Run the device flow. Prompts the user exactly once. The failure here is final.
+            var token = RunDeviceFlowAndStore(domain, ui, rest, storage);
+            if (TryCompleteOAuthLogin(token, credentials.Passphrase, domain, rest, transport, out var freshSession))
+                return freshSession;
+
+            throw new InternalErrorException("OAuth authentication succeeded but the server rejected the freshly issued access token");
+        }
+
+        internal static bool TryCompleteOAuthLogin(
+            string accessToken,
+            string passphrase,
+            string domain,
+            RestClient rest,
+            IRestTransport transport,
+            out Session session
+        )
+        {
+            try
+            {
+                var authInfo = RequestAuthInfo(cookies: null, accessToken, domain, rest);
+                var vaultKey = DeriveAndVerifyVaultKey(passphrase, authInfo);
+                session = new Session(accessToken, domain, rest, transport, vaultKey);
+                return true;
+            }
+            catch (InvalidTicketException)
+            {
+                session = null;
+                return false;
+            }
         }
 
         // See https://accounts.zoho.eu/oauth/serverinfo
@@ -674,60 +721,75 @@ namespace PasswordManagerAccess.ZohoVault
         // OAuth 2.0 device flow
         //
 
-        internal static string GetOrRefreshAccessToken(string domain, IUi ui, ISecureStorage storage, RestClient rest)
+        // Returns the cached access token if it's still locally valid (within TokenRefreshThreshold of expiry).
+        internal static string TryGetCachedAccessToken(ISecureStorage storage)
         {
             var stored = LoadOAuthTokens(storage);
 
-            // Domain change invalidates any stored tokens; wipe them.
-            if (stored != null && stored.Domain != domain)
+            if (stored == null || stored.AccessToken.IsNullOrEmpty())
+                return null;
+
+            if (stored.AccessTokenExpiresAt - TokenRefreshThreshold <= Os.UnixMilliseconds())
+                return null;
+
+            return stored.AccessToken;
+        }
+
+        // Exchanges the stored refresh token for a fresh access token. Returns null if there's no
+        // refresh token or the exchange fails -- in the latter case storage is wiped.
+        internal static string TryRefreshAccessToken(string domain, ISecureStorage storage, RestClient rest)
+        {
+            var stored = LoadOAuthTokens(storage);
+            if (stored == null || stored.RefreshToken.IsNullOrEmpty())
+                return null;
+
+            try
+            {
+                var refreshed = RefreshAccessToken(stored.RefreshToken, domain, rest);
+                var updated = stored with
+                {
+                    AccessToken = refreshed.AccessToken,
+                    AccessTokenExpiresAt = Os.UnixMilliseconds() + refreshed.ExpiresInSec * 1000L,
+                };
+                SaveOAuthTokens(storage, updated);
+                return updated.AccessToken;
+            }
+            catch (BaseException)
             {
                 EraseOAuthTokens(storage);
-                stored = null;
+                return null;
             }
+        }
 
-            // Cached access token still good? Leave a 60-second safety margin to avoid racing the expiry.
-            if (stored != null && !stored.AccessToken.IsNullOrEmpty() && stored.AccessTokenExpiresAt - TokenRefreshThreshold > Os.UnixMilliseconds())
-                return stored.AccessToken;
-
-            // Try to refresh.
-            if (stored != null && !stored.RefreshToken.IsNullOrEmpty())
-            {
-                try
-                {
-                    var refreshed = RefreshAccessToken(stored.RefreshToken, domain, rest);
-                    var updated = stored with
-                    {
-                        AccessToken = refreshed.AccessToken,
-                        AccessTokenExpiresAt = Os.UnixMilliseconds() + refreshed.ExpiresInSec * 1000L,
-                    };
-                    SaveOAuthTokens(storage, updated);
-                    return updated.AccessToken;
-                }
-                catch (BaseException)
-                {
-                    // Refresh token is gone (revoked, expired in some future world, or stale). Drop it
-                    // and fall through to a fresh device-flow login.
-                    EraseOAuthTokens(storage);
-                }
-            }
-
-            // Full device flow. Polling runs on a worker thread so the UI can block (e.g. show a
-            // modal dialog) and signal cancellation by returning before `uiCts` fires.
+        // Runs the interactive device flow and persists the tokens. Polling runs on a worker
+        // thread so the UI can block (e.g. show a modal) and signal cancellation by returning early.
+        internal static string RunDeviceFlowAndStore(string domain, IUi ui, RestClient rest, ISecureStorage storage)
+        {
             var deviceCode = RequestDeviceCode(domain, rest);
             var tokens = RunDeviceFlow(deviceCode, domain, rest, ui);
-
-            var fresh = new Model.OAuthTokens
+            var forStoring = new Model.OAuthTokens
             {
                 Domain = domain,
                 AccessToken = tokens.AccessToken,
                 AccessTokenExpiresAt = Os.UnixMilliseconds() + tokens.ExpiresInSec * 1000L,
                 RefreshToken = tokens.RefreshToken,
             };
-            SaveOAuthTokens(storage, fresh);
-            return fresh.AccessToken;
+            SaveOAuthTokens(storage, forStoring);
+            return forStoring.AccessToken;
         }
 
-        private static R.OAuthToken RunDeviceFlow(R.DeviceCode deviceCode, string domain, RestClient rest, IUi ui)
+        // Clears the access token while preserving the refresh token, so the next attempt can
+        // exchange refresh for a new access token without going interactive.
+        internal static void InvalidateAccessToken(ISecureStorage storage)
+        {
+            var stored = LoadOAuthTokens(storage);
+            if (stored == null)
+                return;
+
+            SaveOAuthTokens(storage, stored with { AccessToken = "", AccessTokenExpiresAt = 0 });
+        }
+
+        internal static R.OAuthToken RunDeviceFlow(R.DeviceCode deviceCode, string domain, RestClient rest, IUi ui)
         {
             using var pollCts = new CancellationTokenSource();
             using var uiCts = new CancellationTokenSource();
@@ -1025,7 +1087,7 @@ namespace PasswordManagerAccess.ZohoVault
         private const string OAuthClientSecret = "35d15c880d053987150acfc0b88710996a981c0cfa";
 
         // Exact scope string the official CLI requests (read/write to user + secrets). Trimming it to
-        // .READ-only isn't accepted by the server — confirmed via live testing.
+        // .READ-only isn't accepted by the server -- confirmed via live testing.
         private const string OAuthScopes =
             "ZohoVault.user.READ,ZohoVault.user.UPDATE,ZohoVault.user.CREATE,ZohoVault.user.DELETE,"
             + "ZohoVault.secrets.READ,ZohoVault.secrets.UPDATE,ZohoVault.secrets.CREATE,ZohoVault.secrets.DELETE";

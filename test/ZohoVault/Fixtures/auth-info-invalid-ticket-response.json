@@ -1,0 +1,10 @@
+{
+    "operation": {
+        "name": "GET_LOGIN",
+        "result": {
+            "status": "failed",
+            "message": "Invalid ticket",
+            "error_code": "INVALID_TICKET"
+        }
+    }
+}
