@@ -1,5 +1,13 @@
-# Optional: prefills the Region dropdown and Passphrase field at startup.
-# You can still edit both in the UI before clicking Login.
+# Optional: prefills the login form at startup. You can still edit any field in
+# the UI before clicking Login.
 
 region: eu          # one of: us, eu, au, sg, in, inec, jp, uk, ca, sa (or a domain like "zoho.eu")
 passphrase: pass-fraze!
+
+# Pick the login mode the form opens in. Defaults to the OAuth device flow.
+#login-mode: self-client
+
+# Self Client (Client-Credentials grant) fields. Register a Self Client at
+# https://api-console.zoho.<tld>/ to obtain these.
+#client-id: 1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+#client-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
