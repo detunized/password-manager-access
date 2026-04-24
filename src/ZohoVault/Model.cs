@@ -29,4 +29,22 @@ internal static class Model
         [JsonProperty("refresh_token")]
         public required string RefreshToken { get; init; }
     }
+
+    // Persisted cache for the Self Client flow. No refresh token -- a new access token is
+    // re-exchanged from ClientId/ClientSecret when this one expires. ClientId is stored so a
+    // different Self Client in config invalidates the cache automatically.
+    public record SelfClientTokens
+    {
+        [JsonProperty("client_id")]
+        public required string ClientId { get; init; }
+
+        [JsonProperty("domain")]
+        public required string Domain { get; init; }
+
+        [JsonProperty("access_token")]
+        public required string AccessToken { get; init; }
+
+        [JsonProperty("access_token_expires_at")]
+        public required long AccessTokenExpiresAt { get; init; }
+    }
 }
