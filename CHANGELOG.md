@@ -1,5 +1,11 @@
 # Changelog
 
+## 33.2.0
+  - ZohoVault: added OAuth 2.0 Self Client (Client-Credentials grant) login via
+    `Client.LogIn(SelfClientCredentials, ...)` fully non-interactive mode (see UPGRADE.md for
+    upgrading instructions)
+  - ZohoVault: handle `INVALID_OAUTHTOKEN` error code to detect expired/invalid tokens
+
 ## 33.1.0
   - ZohoVault: added OAuth 2.0 device-flow login via `Client.LogIn(OAuthCredentials, ...)` to
     impersonate ZohoVault CLI (see UPGRADE.md for upgrading instructions)

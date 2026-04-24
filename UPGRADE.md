@@ -1,5 +1,30 @@
 # Upgrade notes
 
+## To 33.2.0
+
+### ZohoVault
+
+Fully backwards compatible. The new Self Client path is opt-in via a separate `Client.LogIn`
+overload that takes `SelfClientCredentials`:
+
+```cs
+var session = Client.LogIn(
+    new SelfClientCredentials
+    {
+        ClientId = clientId,
+        ClientSecret = clientSecret,
+        Region = Region.Eu,
+        Passphrase = passphrase,
+    },
+    storage);
+```
+
+Self Client is fully headless: no browser, no TOTP, no `IUi`. The user registers a Self Client once
+at `https://api-console.zoho.<tld>/`. The library exchanges the client id / secret for a 1-hour
+access token on demand and caches it in `ISecureStorage` to be reused.
+
+Use `example/ZohoVault` (CLI) or `example/ZohoVaultAvalonia` (GUI) as a reference.
+
 ## To 33.1.0
 
 ### ZohoVault
