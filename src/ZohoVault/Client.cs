@@ -37,6 +37,10 @@ namespace PasswordManagerAccess.ZohoVault
         public static Vault Open(OAuthCredentials credentials, Settings settings, IUi ui, ISecureStorage storage) =>
             Open(transport => Open(credentials, settings, ui, storage, transport));
 
+        // OAuth 2.0 Self Client (Client-Credentials grant). Fully headless -- no IUi needed.
+        public static Vault Open(SelfClientCredentials credentials, Settings settings, ISecureStorage storage) =>
+            Open(transport => Open(credentials, settings, storage, transport));
+
         //
         // LogIn, DownloadVault, LogOut sequence
         //
@@ -48,6 +52,10 @@ namespace PasswordManagerAccess.ZohoVault
         // OAuth 2.0 device-flow login
         public static Session LogIn(OAuthCredentials credentials, IUi ui, ISecureStorage storage) =>
             LogIn(transport => LogIn(credentials, ui, storage, transport));
+
+        // OAuth 2.0 Self Client login. Fully headless -- no IUi needed.
+        public static Session LogIn(SelfClientCredentials credentials, ISecureStorage storage) =>
+            LogIn(transport => LogIn(credentials, storage, transport));
 
         public static Vault DownloadVault(Session session)
         {
@@ -112,6 +120,9 @@ namespace PasswordManagerAccess.ZohoVault
 
         internal static Vault Open(OAuthCredentials credentials, Settings settings, IUi ui, ISecureStorage storage, IRestTransport transport) =>
             Open(LogIn(credentials, ui, storage, transport), settings, storage);
+
+        internal static Vault Open(SelfClientCredentials credentials, Settings settings, ISecureStorage storage, IRestTransport transport) =>
+            Open(LogIn(credentials, storage, transport), settings, storage);
 
         private static Vault Open(Session session, Settings settings, ISecureStorage storage)
         {
@@ -243,6 +254,26 @@ namespace PasswordManagerAccess.ZohoVault
                 return freshSession;
 
             throw new InternalErrorException("OAuth authentication succeeded but the server rejected the freshly issued access token");
+        }
+
+        internal static Session LogIn(SelfClientCredentials credentials, ISecureStorage storage, IRestTransport transport)
+        {
+            var rest = new RestClient(transport, defaultHeaders: Headers);
+            var domain = DomainOf(credentials.Region);
+
+            // 1. Try the cached access token. On server-side rejection wipe it and re-exchange.
+            var cached = GetOrRefreshSelfClientAccessToken(credentials, domain, storage, rest);
+            if (TryCompleteOAuthLogin(cached, credentials.Passphrase, domain, rest, transport, out var session))
+                return session;
+
+            EraseSelfClientTokens(storage);
+
+            // 2. Fresh exchange. If this one also gets rejected the failure is final.
+            var fresh = GetOrRefreshSelfClientAccessToken(credentials, domain, storage, rest);
+            if (TryCompleteOAuthLogin(fresh, credentials.Passphrase, domain, rest, transport, out var freshSession))
+                return freshSession;
+
+            throw new InternalErrorException("Self Client token exchange succeeded but the server rejected the freshly issued access token");
         }
 
         internal static bool TryCompleteOAuthLogin(
