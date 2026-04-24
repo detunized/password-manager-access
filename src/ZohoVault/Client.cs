@@ -938,6 +938,80 @@ namespace PasswordManagerAccess.ZohoVault
         }
 
         //
+        // OAuth 2.0 Self Client (Client-Credentials grant)
+        //
+
+        // Returns a valid access token: cached one if still live, otherwise exchanges the Self
+        // Client credentials for a fresh one. There's no refresh token, so every cache miss is
+        // a full re-exchange.
+        internal static string GetOrRefreshSelfClientAccessToken(
+            SelfClientCredentials credentials,
+            string domain,
+            ISecureStorage storage,
+            RestClient rest
+        )
+        {
+            var stored = LoadSelfClientTokens(storage);
+
+            // A different Self Client (or a different region) invalidates the cache.
+            if (stored != null && (stored.ClientId != credentials.ClientId || stored.Domain != domain))
+            {
+                EraseSelfClientTokens(storage);
+                stored = null;
+            }
+
+            if (stored != null && !stored.AccessToken.IsNullOrEmpty() && stored.AccessTokenExpiresAt - TokenRefreshThreshold > Os.UnixMilliseconds())
+                return stored.AccessToken;
+
+            var token = ExchangeSelfClientCredentials(credentials, domain, rest);
+            var fresh = new Model.SelfClientTokens
+            {
+                ClientId = credentials.ClientId,
+                Domain = domain,
+                AccessToken = token.AccessToken,
+                AccessTokenExpiresAt = Os.UnixMilliseconds() + token.ExpiresInSec * 1000L,
+            };
+            SaveSelfClientTokens(storage, fresh);
+            return fresh.AccessToken;
+        }
+
+        internal static R.OAuthToken ExchangeSelfClientCredentials(SelfClientCredentials credentials, string domain, RestClient rest)
+        {
+            var response = rest.PostForm<R.OAuthToken>(
+                RefreshTokenUrl(domain),
+                new PostParameters
+                {
+                    ["client_id"] = credentials.ClientId,
+                    ["client_secret"] = credentials.ClientSecret,
+                    ["grant_type"] = "client_credentials",
+                    ["scope"] = OAuthScopes,
+                }
+            );
+
+            if (!response.IsSuccessful)
+                throw MakeErrorOnFailedRequest(response);
+
+            var payload = response.Data;
+            if (payload.AccessToken.IsNullOrEmpty())
+                throw MakeInvalidResponseError($"Self Client token exchange failed with error '{payload.Error}'");
+
+            return payload;
+        }
+
+        internal static Model.SelfClientTokens LoadSelfClientTokens(ISecureStorage storage) =>
+            TryDeserializeJson<Model.SelfClientTokens>(storage.LoadString(SelfClientTokensKey), out var tokens) ? tokens : null;
+
+        internal static void SaveSelfClientTokens(ISecureStorage storage, Model.SelfClientTokens tokens)
+        {
+            storage.StoreString(SelfClientTokensKey, JsonConvert.SerializeObject(tokens));
+        }
+
+        internal static void EraseSelfClientTokens(ISecureStorage storage)
+        {
+            storage.StoreString(SelfClientTokensKey, null);
+        }
+
+        //
         // Private
         //
 
@@ -1090,6 +1164,7 @@ namespace PasswordManagerAccess.ZohoVault
             + "ZohoVault.secrets.READ,ZohoVault.secrets.UPDATE,ZohoVault.secrets.CREATE,ZohoVault.secrets.DELETE";
 
         private const string OAuthTokensKey = "oauth-tokens";
+        private const string SelfClientTokensKey = "self-client-tokens";
 
         // Safety margin before actual expiry, so we don't race the server clock.
         private const long TokenRefreshThreshold = 60_000;
