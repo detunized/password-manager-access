@@ -15,7 +15,7 @@
                              IsCheckedChanged="LoginMode_Changed" />
             </StackPanel>
 
-            <TextBlock>Username</TextBlock>
+            <TextBlock>Username (only used to namespace the storage file, not required for login)</TextBlock>
             <TextBox x:Name="UsernameBox" Watermark="user@example.com" />
 
             <TextBlock>Region</TextBlock>
