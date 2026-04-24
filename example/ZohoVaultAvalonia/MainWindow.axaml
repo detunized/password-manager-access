@@ -15,6 +15,9 @@
                              IsCheckedChanged="LoginMode_Changed" />
             </StackPanel>
 
+            <TextBlock>Username</TextBlock>
+            <TextBox x:Name="UsernameBox" Watermark="user@example.com" />
+
             <TextBlock>Region</TextBlock>
             <ComboBox x:Name="RegionBox" HorizontalAlignment="Stretch" />
 

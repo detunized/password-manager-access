@@ -22,24 +22,22 @@ public partial class MainWindow : Window, IUi
         RegionBox.ItemsSource = Enum.GetValues<Region>();
         RegionBox.SelectedIndex = 0;
 
-        try
-        {
-            var config = Util.ReadConfig();
-            if (config.TryGetValue("region", out var region) && !string.IsNullOrWhiteSpace(region))
-                RegionBox.SelectedItem = ParseRegion(region);
-            if (config.TryGetValue("passphrase", out var passphrase))
-                PassphraseBox.Text = passphrase ?? "";
-            if (config.TryGetValue("client-id", out var clientId))
-                ClientIdBox.Text = clientId ?? "";
-            if (config.TryGetValue("client-secret", out var clientSecret))
-                ClientSecretBox.Text = clientSecret ?? "";
-            if (config.TryGetValue("auth", out var authMode) && authMode == "self-client")
-                SelfClientModeRadio.IsChecked = true;
-        }
-        catch
-        {
-            // No config file found, user can type in the fields
-        }
+        var config = Util.ReadConfig();
+
+        // Username is required -- not for the login itself (OAuth and Self Client ignore it)
+        // but to namespace the storage file so multiple users can share one storage.yaml.
+        UsernameBox.Text = config["username"];
+
+        if (config.TryGetValue("region", out var region) && !string.IsNullOrWhiteSpace(region))
+            RegionBox.SelectedItem = ParseRegion(region);
+        if (config.TryGetValue("passphrase", out var passphrase))
+            PassphraseBox.Text = passphrase ?? "";
+        if (config.TryGetValue("client-id", out var clientId))
+            ClientIdBox.Text = clientId ?? "";
+        if (config.TryGetValue("client-secret", out var clientSecret))
+            ClientSecretBox.Text = clientSecret ?? "";
+        if (config.TryGetValue("auth", out var authMode) && authMode == "self-client")
+            SelfClientModeRadio.IsChecked = true;
     }
 
     private void LoginMode_Changed(object? sender, RoutedEventArgs e)
@@ -55,9 +53,10 @@ public partial class MainWindow : Window, IUi
         LoginButton.IsEnabled = false;
         StatusText.Text = "Logging in...";
 
+        var username = UsernameBox.Text ?? "";
         var region = (Region)RegionBox.SelectedItem!;
         var passphrase = PassphraseBox.Text ?? "";
-        var storage = new PlainStorage();
+        var storage = new MultiUserPlainStorage(username);
         var isSelfClient = SelfClientModeRadio.IsChecked == true;
         var clientId = ClientIdBox.Text ?? "";
         var clientSecret = ClientSecretBox.Text ?? "";
