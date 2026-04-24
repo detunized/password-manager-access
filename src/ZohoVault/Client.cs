@@ -1006,9 +1006,9 @@ namespace PasswordManagerAccess.ZohoVault
             return fresh.AccessToken;
         }
 
-        internal static R.OAuthToken ExchangeSelfClientCredentials(SelfClientCredentials credentials, string domain, RestClient rest)
+        internal static R.ClientCredentialsToken ExchangeSelfClientCredentials(SelfClientCredentials credentials, string domain, RestClient rest)
         {
-            var response = rest.PostForm<R.OAuthToken>(
+            var response = rest.PostForm<R.ClientCredentialsToken>(
                 RefreshTokenUrl(domain),
                 new PostParameters
                 {

@@ -1020,7 +1020,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
         {
             // Arrange
             var flow = new RestFlow()
-                .Post(GetFixture("oauth-token-success-response"))
+                .Post(GetFixture("self-client-token-success-response"))
                 .ExpectUrl("https://accounts.zoho.eu/oauth/v2/token")
                 .ExpectContent("grant_type=client_credentials")
                 .ExpectContent("client_id=sc-id")
@@ -1031,7 +1031,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var tokens = Client.ExchangeSelfClientCredentials(creds, "zoho.eu", flow);
 
             // Assert
-            tokens.AccessToken.ShouldBe("1004.access_token_abc.123");
+            tokens.AccessToken.ShouldBe("1000.self_client_access.abc");
             tokens.ExpiresInSec.ShouldBe(3600);
         }
 
@@ -1076,14 +1076,14 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 }
             );
             var creds = SelfClient("sc-id", "sc-secret", Region.Us);
-            var flow = new RestFlow().Post(GetFixture("oauth-token-success-response"));
+            var flow = new RestFlow().Post(GetFixture("self-client-token-success-response"));
 
             // Act
             var token = Client.GetOrRefreshSelfClientAccessToken(creds, "zoho.com", storage, flow);
 
             // Assert
-            token.ShouldBe("1004.access_token_abc.123");
-            Client.LoadSelfClientTokens(storage).AccessToken.ShouldBe("1004.access_token_abc.123");
+            token.ShouldBe("1000.self_client_access.abc");
+            Client.LoadSelfClientTokens(storage).AccessToken.ShouldBe("1000.self_client_access.abc");
         }
 
         [Fact]
@@ -1102,13 +1102,13 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 }
             );
             var creds = SelfClient("new-sc-id", "sc-secret", Region.Us);
-            var flow = new RestFlow().Post(GetFixture("oauth-token-success-response"));
+            var flow = new RestFlow().Post(GetFixture("self-client-token-success-response"));
 
             // Act
             var token = Client.GetOrRefreshSelfClientAccessToken(creds, "zoho.com", storage, flow);
 
             // Assert
-            token.ShouldBe("1004.access_token_abc.123");
+            token.ShouldBe("1000.self_client_access.abc");
             Client.LoadSelfClientTokens(storage).ClientId.ShouldBe("new-sc-id");
         }
 
@@ -1117,14 +1117,14 @@ namespace PasswordManagerAccess.Test.ZohoVault
         {
             // Arrange -- empty storage; full exchange followed by GET_LOGIN.
             var storage = new MemoryStorage();
-            var flow = new RestFlow().Post(GetFixture("oauth-token-success-response")).Get(GetFixture("auth-info-response"));
+            var flow = new RestFlow().Post(GetFixture("self-client-token-success-response")).Get(GetFixture("auth-info-response"));
             var creds = SelfClient("sc-id", "sc-secret", Region.Us);
 
             // Act
             using var session = Client.LogIn(creds, storage, flow);
 
             // Assert
-            session.AccessToken.ShouldBe("1004.access_token_abc.123");
+            session.AccessToken.ShouldBe("1000.self_client_access.abc");
             Client.LoadSelfClientTokens(storage).ClientId.ShouldBe("sc-id");
         }
 
@@ -1145,7 +1145,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             );
             var flow = new RestFlow()
                 .Get(GetFixture("auth-info-invalid-ticket-response"))
-                .Post(GetFixture("oauth-token-success-response"))
+                .Post(GetFixture("self-client-token-success-response"))
                 .Get(GetFixture("auth-info-response"));
             var creds = SelfClient("sc-id", "sc-secret", Region.Us);
 
@@ -1153,7 +1153,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             using var session = Client.LogIn(creds, storage, flow);
 
             // Assert
-            session.AccessToken.ShouldBe("1004.access_token_abc.123");
+            session.AccessToken.ShouldBe("1000.self_client_access.abc");
         }
 
         [Fact]
@@ -1162,9 +1162,9 @@ namespace PasswordManagerAccess.Test.ZohoVault
             // Arrange -- server rejects both the cached and freshly exchanged tokens.
             var storage = new MemoryStorage();
             var flow = new RestFlow()
-                .Post(GetFixture("oauth-token-success-response"))
+                .Post(GetFixture("self-client-token-success-response"))
                 .Get(GetFixture("auth-info-invalid-ticket-response"))
-                .Post(GetFixture("oauth-token-success-response"))
+                .Post(GetFixture("self-client-token-success-response"))
                 .Get(GetFixture("auth-info-invalid-ticket-response"));
             var creds = SelfClient("sc-id", "sc-secret", Region.Us);
 

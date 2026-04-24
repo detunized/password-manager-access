@@ -1,0 +1,7 @@
+{
+    "access_token": "1000.self_client_access.abc",
+    "scope": "ZohoVault.user.READ ZohoVault.user.UPDATE ZohoVault.user.CREATE ZohoVault.user.DELETE ZohoVault.secrets.READ ZohoVault.secrets.UPDATE ZohoVault.secrets.CREATE ZohoVault.secrets.DELETE",
+    "api_domain": "https://www.zohoapis.eu",
+    "token_type": "Bearer",
+    "expires_in": 3600
+}

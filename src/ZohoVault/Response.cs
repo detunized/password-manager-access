@@ -250,6 +250,8 @@ namespace PasswordManagerAccess.ZohoVault.Response
         public readonly long ExpiresInMs;
     }
 
+    // Device-flow and refresh-token responses. The server sends both `expires_in_sec` (seconds)
+    // and `expires_in` (milliseconds); we read the seconds field exclusively.
     internal class OAuthToken
     {
         [JsonProperty("access_token")]
@@ -260,6 +262,29 @@ namespace PasswordManagerAccess.ZohoVault.Response
 
         [JsonProperty("expires_in_sec")]
         public readonly int ExpiresInSec;
+
+        [JsonProperty("token_type")]
+        public readonly string TokenType;
+
+        [JsonProperty("api_domain")]
+        public readonly string ApiDomain;
+
+        [JsonProperty("error")]
+        public readonly string Error;
+    }
+
+    // Self Client (Client-Credentials) response. No refresh token, and `expires_in` is in
+    // seconds here -- not milliseconds like the device-flow response uses for that field.
+    internal class ClientCredentialsToken
+    {
+        [JsonProperty("access_token")]
+        public readonly string AccessToken;
+
+        [JsonProperty("expires_in")]
+        public readonly int ExpiresInSec;
+
+        [JsonProperty("scope")]
+        public readonly string Scope;
 
         [JsonProperty("token_type")]
         public readonly string TokenType;
