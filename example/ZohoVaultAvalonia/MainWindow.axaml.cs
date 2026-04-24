@@ -33,7 +33,7 @@ public partial class MainWindow : Window, IUi
                 ClientIdBox.Text = clientId ?? "";
             if (config.TryGetValue("client-secret", out var clientSecret))
                 ClientSecretBox.Text = clientSecret ?? "";
-            if (config.TryGetValue("login-mode", out var mode) && mode == "self-client")
+            if (config.TryGetValue("auth", out var authMode) && authMode == "self-client")
                 SelfClientModeRadio.IsChecked = true;
         }
         catch
