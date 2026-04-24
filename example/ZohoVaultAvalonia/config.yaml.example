@@ -14,6 +14,7 @@ passphrase: pass-fraze!
 #auth: self-client
 
 # Self Client (Client-Credentials grant) fields. Register a Self Client at
-# https://api-console.zoho.<tld>/ to obtain these.
+# https://api-console.zoho.<tld>/ and select at least ZohoVault.user.READ and
+# ZohoVault.secrets.READ (the minimum this library needs).
 #client-id: 1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 #client-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx

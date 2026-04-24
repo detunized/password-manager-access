@@ -1015,7 +1015,7 @@ namespace PasswordManagerAccess.ZohoVault
                     ["client_id"] = credentials.ClientId,
                     ["client_secret"] = credentials.ClientSecret,
                     ["grant_type"] = "client_credentials",
-                    ["scope"] = OAuthScopes,
+                    ["scope"] = SelfClientOAuthScopes,
                 }
             );
 
@@ -1191,10 +1191,15 @@ namespace PasswordManagerAccess.ZohoVault
         private const string OAuthClientSecret = "35d15c880d053987150acfc0b88710996a981c0cfa";
 
         // Exact scope string the official CLI requests (read/write to user + secrets). Trimming it to
-        // .READ-only isn't accepted by the server -- confirmed via live testing.
+        // .READ-only isn't accepted by the server on the device-flow path -- confirmed via live testing.
         private const string OAuthScopes =
             "ZohoVault.user.READ,ZohoVault.user.UPDATE,ZohoVault.user.CREATE,ZohoVault.user.DELETE,"
             + "ZohoVault.secrets.READ,ZohoVault.secrets.UPDATE,ZohoVault.secrets.CREATE,ZohoVault.secrets.DELETE";
+
+        // Self Client doesn't impersonate the official CLI, so we can ask for only what this
+        // library actually uses: reading the vault and individual secrets. The user registers
+        // their Self Client with at least this scope in the API console.
+        private const string SelfClientOAuthScopes = "ZohoVault.user.READ,ZohoVault.secrets.READ";
 
         private const string OAuthTokensKey = "oauth-tokens";
         private const string SelfClientTokensKey = "self-client-tokens";
