@@ -1,7 +1,12 @@
-# Pick one of the two sections below.
+# Required. Used to namespace entries in storage.yaml so multiple users can
+# share the same storage file. For the password flow it's also the actual
+# Zoho login; for OAuth and Self Client modes it's only the storage key
+# prefix -- the login itself doesn't need a Zoho username.
+username: someone@gmail.com
+
+# Pick one of the three sections below.
 
 # --- Password flow ---
-username: someone@gmail.com
 password: passw0rd!
 passphrase: pass-fraze!
 # Optional: Google Authenticator TOTP secret (base32)

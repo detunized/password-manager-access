@@ -98,7 +98,10 @@ namespace PasswordManagerAccess.Example.ZohoVault
             config.TryGetValue("google-auth-totp-secret", out var totpSecret);
 
             var ui = new TextUi(totpSecret);
-            var storage = new PlainStorage();
+
+            // Username is required -- not for the login itself (OAuth and Self Client ignore it)
+            // but to namespace the storage file so multiple users can share one storage.yaml.
+            var storage = new MultiUserPlainStorage(config["username"]);
 
             Session session = null;
             try
