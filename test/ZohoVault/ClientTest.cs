@@ -1012,8 +1012,204 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         //
+        // OAuth 2.0 Self Client (Client-Credentials grant)
+        //
+
+        [Fact]
+        public void ExchangeSelfClientCredentials_posts_client_credentials_grant()
+        {
+            // Arrange
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-token-success-response"))
+                .ExpectUrl("https://accounts.zoho.eu/oauth/v2/token")
+                .ExpectContent("grant_type=client_credentials")
+                .ExpectContent("client_id=sc-id")
+                .ExpectContent("client_secret=sc-secret");
+            var creds = SelfClient("sc-id", "sc-secret", Region.Eu);
+
+            // Act
+            var tokens = Client.ExchangeSelfClientCredentials(creds, "zoho.eu", flow);
+
+            // Assert
+            tokens.AccessToken.ShouldBe("1004.access_token_abc.123");
+            tokens.ExpiresInSec.ShouldBe(3600);
+        }
+
+        [Fact]
+        public void GetOrRefreshSelfClientAccessToken_returns_cached_token_when_fresh()
+        {
+            // Arrange -- cached access token still valid for this ClientId and domain
+            var storage = new MemoryStorage();
+            Client.SaveSelfClientTokens(
+                storage,
+                new Model.SelfClientTokens
+                {
+                    ClientId = "sc-id",
+                    Domain = "zoho.com",
+                    AccessToken = "cached-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                }
+            );
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+            var flow = new RestFlow();
+
+            // Act
+            var token = Client.GetOrRefreshSelfClientAccessToken(creds, "zoho.com", storage, flow);
+
+            // Assert
+            token.ShouldBe("cached-token");
+        }
+
+        [Fact]
+        public void GetOrRefreshSelfClientAccessToken_exchanges_fresh_token_when_cache_expired()
+        {
+            // Arrange -- cached access token already past its expiry
+            var storage = new MemoryStorage();
+            Client.SaveSelfClientTokens(
+                storage,
+                new Model.SelfClientTokens
+                {
+                    ClientId = "sc-id",
+                    Domain = "zoho.com",
+                    AccessToken = "stale-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
+                }
+            );
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+            var flow = new RestFlow().Post(GetFixture("oauth-token-success-response"));
+
+            // Act
+            var token = Client.GetOrRefreshSelfClientAccessToken(creds, "zoho.com", storage, flow);
+
+            // Assert
+            token.ShouldBe("1004.access_token_abc.123");
+            Client.LoadSelfClientTokens(storage).AccessToken.ShouldBe("1004.access_token_abc.123");
+        }
+
+        [Fact]
+        public void GetOrRefreshSelfClientAccessToken_invalidates_cache_on_client_id_change()
+        {
+            // Arrange -- stored cache belongs to a different Self Client
+            var storage = new MemoryStorage();
+            Client.SaveSelfClientTokens(
+                storage,
+                new Model.SelfClientTokens
+                {
+                    ClientId = "old-sc-id",
+                    Domain = "zoho.com",
+                    AccessToken = "old-cached",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                }
+            );
+            var creds = SelfClient("new-sc-id", "sc-secret", Region.Us);
+            var flow = new RestFlow().Post(GetFixture("oauth-token-success-response"));
+
+            // Act
+            var token = Client.GetOrRefreshSelfClientAccessToken(creds, "zoho.com", storage, flow);
+
+            // Assert
+            token.ShouldBe("1004.access_token_abc.123");
+            Client.LoadSelfClientTokens(storage).ClientId.ShouldBe("new-sc-id");
+        }
+
+        [Fact]
+        public void LogIn_via_self_client_returns_session_with_access_token()
+        {
+            // Arrange -- empty storage; full exchange followed by GET_LOGIN.
+            var storage = new MemoryStorage();
+            var flow = new RestFlow().Post(GetFixture("oauth-token-success-response")).Get(GetFixture("auth-info-response"));
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+
+            // Act
+            using var session = Client.LogIn(creds, storage, flow);
+
+            // Assert
+            session.AccessToken.ShouldBe("1004.access_token_abc.123");
+            Client.LoadSelfClientTokens(storage).ClientId.ShouldBe("sc-id");
+        }
+
+        [Fact]
+        public void LogIn_via_self_client_recovers_when_cached_token_rejected()
+        {
+            // Arrange -- cached access token rejected by the server; fresh exchange then succeeds.
+            var storage = new MemoryStorage();
+            Client.SaveSelfClientTokens(
+                storage,
+                new Model.SelfClientTokens
+                {
+                    ClientId = "sc-id",
+                    Domain = DefaultDomain,
+                    AccessToken = "cached-but-rejected",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                }
+            );
+            var flow = new RestFlow()
+                .Get(GetFixture("auth-info-invalid-ticket-response"))
+                .Post(GetFixture("oauth-token-success-response"))
+                .Get(GetFixture("auth-info-response"));
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+
+            // Act
+            using var session = Client.LogIn(creds, storage, flow);
+
+            // Assert
+            session.AccessToken.ShouldBe("1004.access_token_abc.123");
+        }
+
+        [Fact]
+        public void LogIn_via_self_client_throws_when_fresh_token_also_rejected()
+        {
+            // Arrange -- server rejects both the cached and freshly exchanged tokens.
+            var storage = new MemoryStorage();
+            var flow = new RestFlow()
+                .Post(GetFixture("oauth-token-success-response"))
+                .Get(GetFixture("auth-info-invalid-ticket-response"))
+                .Post(GetFixture("oauth-token-success-response"))
+                .Get(GetFixture("auth-info-invalid-ticket-response"));
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+
+            // Act/Assert
+            Should.Throw<InternalErrorException>(() => Client.LogIn(creds, storage, flow));
+        }
+
+        [Fact]
+        public void Open_via_self_client_returns_accounts()
+        {
+            // Arrange -- cached access token skips the token exchange; GET_LOGIN + OPEN_VAULT follow.
+            var storage = new MemoryStorage();
+            Client.SaveSelfClientTokens(
+                storage,
+                new Model.SelfClientTokens
+                {
+                    ClientId = "sc-id",
+                    Domain = DefaultDomain,
+                    AccessToken = "cached-token",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                }
+            );
+            var flow = new RestFlow().Get(GetFixture("auth-info-response")).Get(GetFixture("vault-response"));
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+
+            // Act
+            var vault = Client.Open(creds, new Settings { KeepSession = true }, storage, flow);
+
+            // Assert
+            vault.Accounts.Length.ShouldBe(2);
+            vault.Accounts[0].Name.ShouldBe("facebook");
+        }
+
+        //
         // Helpers
         //
+
+        private static SelfClientCredentials SelfClient(string clientId, string clientSecret, Region region) =>
+            new()
+            {
+                ClientId = clientId,
+                ClientSecret = clientSecret,
+                Region = region,
+                Passphrase = TestData.Passphrase,
+            };
 
         private class RecordingOAuthUi : IUi
         {
