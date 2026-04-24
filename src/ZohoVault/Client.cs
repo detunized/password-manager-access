@@ -33,11 +33,11 @@ namespace PasswordManagerAccess.ZohoVault
         public static Vault Open(Credentials credentials, Settings settings, IUi ui, ISecureStorage storage) =>
             Open(transport => Open(credentials, settings, ui, storage, transport));
 
-        // OAuth 2.0 device-flow variant. Bypasses the captcha/TOTP/trust dance entirely.
+        // OAuth 2.0 device-flow variant. Offloads the captcha/TOTP/trust to the interactive browser session.
         public static Vault Open(OAuthCredentials credentials, Settings settings, IUi ui, ISecureStorage storage) =>
             Open(transport => Open(credentials, settings, ui, storage, transport));
 
-        // OAuth 2.0 Self Client (Client-Credentials grant). Fully headless -- no IUi needed.
+        // OAuth 2.0 Self Client (Client-Credentials grant). No user interaction.
         public static Vault Open(SelfClientCredentials credentials, Settings settings, ISecureStorage storage) =>
             Open(transport => Open(credentials, settings, storage, transport));
 
@@ -49,11 +49,11 @@ namespace PasswordManagerAccess.ZohoVault
         public static Session LogIn(Credentials credentials, IUi ui, ISecureStorage storage) =>
             LogIn(transport => LogIn(credentials, ui, storage, transport));
 
-        // OAuth 2.0 device-flow login
+        // OAuth 2.0 device-flow variant. Offloads the captcha/TOTP/trust to the interactive browser session.
         public static Session LogIn(OAuthCredentials credentials, IUi ui, ISecureStorage storage) =>
             LogIn(transport => LogIn(credentials, ui, storage, transport));
 
-        // OAuth 2.0 Self Client login. Fully headless -- no IUi needed.
+        // OAuth 2.0 Self Client (Client-Credentials grant). No user interaction.
         public static Session LogIn(SelfClientCredentials credentials, ISecureStorage storage) =>
             LogIn(transport => LogIn(credentials, storage, transport));
 
