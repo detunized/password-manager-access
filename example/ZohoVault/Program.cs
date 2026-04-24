@@ -103,22 +103,36 @@ namespace PasswordManagerAccess.Example.ZohoVault
             Session session = null;
             try
             {
-                // Stage 1: LogIn -- pick OAuth when the config opts in, else use the password flow.
-                if (config.TryGetValue("auth", out var authMode) && authMode == "oauth")
+                // Stage 1: LogIn -- pick the login method based on `auth` in config.
+                config.TryGetValue("auth", out var authMode);
+                session = authMode switch
                 {
-                    var oauthCreds = new OAuthCredentials { Region = ParseRegion(config["region"]), Passphrase = config["passphrase"] };
-                    session = Client.LogIn(oauthCreds, ui, storage);
-                }
-                else
-                {
-                    var credentials = new Credentials
-                    {
-                        Username = config["username"],
-                        Password = config["password"],
-                        Passphrase = config["passphrase"],
-                    };
-                    session = Client.LogIn(credentials, ui, storage);
-                }
+                    "oauth" => Client.LogIn(
+                        new OAuthCredentials { Region = ParseRegion(config["region"]), Passphrase = config["passphrase"] },
+                        ui,
+                        storage
+                    ),
+                    "self-client" => Client.LogIn(
+                        new SelfClientCredentials
+                        {
+                            ClientId = config["client-id"],
+                            ClientSecret = config["client-secret"],
+                            Region = ParseRegion(config["region"]),
+                            Passphrase = config["passphrase"],
+                        },
+                        storage
+                    ),
+                    _ => Client.LogIn(
+                        new Credentials
+                        {
+                            Username = config["username"],
+                            Password = config["password"],
+                            Passphrase = config["passphrase"],
+                        },
+                        ui,
+                        storage
+                    ),
+                };
 
                 // Enable this to get a single item from the vault
                 var getSingleItem = false;
