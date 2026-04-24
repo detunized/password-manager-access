@@ -29,11 +29,25 @@ public partial class MainWindow : Window, IUi
                 RegionBox.SelectedItem = ParseRegion(region);
             if (config.TryGetValue("passphrase", out var passphrase))
                 PassphraseBox.Text = passphrase ?? "";
+            if (config.TryGetValue("client-id", out var clientId))
+                ClientIdBox.Text = clientId ?? "";
+            if (config.TryGetValue("client-secret", out var clientSecret))
+                ClientSecretBox.Text = clientSecret ?? "";
+            if (config.TryGetValue("login-mode", out var mode) && mode == "self-client")
+                SelfClientModeRadio.IsChecked = true;
         }
         catch
         {
             // No config file found, user can type in the fields
         }
+    }
+
+    private void LoginMode_Changed(object? sender, RoutedEventArgs e)
+    {
+        // Toggle visibility of mode-specific fields. Fires on both selection and deselection, so
+        // it's enough to drive the panel off the Self Client radio's checked state.
+        if (SelfClientPanel != null)
+            SelfClientPanel.IsVisible = SelfClientModeRadio.IsChecked == true;
     }
 
     private async void Login_Click(object? sender, RoutedEventArgs e)
@@ -44,14 +58,28 @@ public partial class MainWindow : Window, IUi
         var region = (Region)RegionBox.SelectedItem!;
         var passphrase = PassphraseBox.Text ?? "";
         var storage = new PlainStorage();
+        var isSelfClient = SelfClientModeRadio.IsChecked == true;
+        var clientId = ClientIdBox.Text ?? "";
+        var clientSecret = ClientSecretBox.Text ?? "";
 
         try
         {
             // Client.LogIn is synchronous and will call back into AuthorizeOAuth on this
-            // worker thread. The UI is updated via Dispatcher.UIThread from there.
+            // worker thread (OAuth mode only). The UI is updated via Dispatcher.UIThread from there.
             var vault = await Task.Run(() =>
             {
-                using var session = Client.LogIn(new OAuthCredentials { Region = region, Passphrase = passphrase }, this, storage);
+                using var session = isSelfClient
+                    ? Client.LogIn(
+                        new SelfClientCredentials
+                        {
+                            ClientId = clientId,
+                            ClientSecret = clientSecret,
+                            Region = region,
+                            Passphrase = passphrase,
+                        },
+                        storage
+                    )
+                    : Client.LogIn(new OAuthCredentials { Region = region, Passphrase = passphrase }, this, storage);
                 return Client.DownloadVault(session);
             });
 
@@ -90,7 +118,7 @@ public partial class MainWindow : Window, IUi
         });
     }
 
-    // Not used. We only demonstrate OAuth2 path in this example.
+    // Not used. We only demonstrate OAuth2 and Self Client paths in this example.
     public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
 
     //

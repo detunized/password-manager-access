@@ -6,11 +6,29 @@
 
         <!-- Login form -->
         <StackPanel Spacing="5" Margin="10">
+
+            <StackPanel Orientation="Horizontal" Spacing="15" Margin="0 5">
+                <TextBlock VerticalAlignment="Center">Login mode:</TextBlock>
+                <RadioButton x:Name="OAuthModeRadio" GroupName="LoginMode" Content="OAuth device flow"
+                             IsChecked="True" IsCheckedChanged="LoginMode_Changed" />
+                <RadioButton x:Name="SelfClientModeRadio" GroupName="LoginMode" Content="Self Client"
+                             IsCheckedChanged="LoginMode_Changed" />
+            </StackPanel>
+
             <TextBlock>Region</TextBlock>
             <ComboBox x:Name="RegionBox" HorizontalAlignment="Stretch" />
 
             <TextBlock>Passphrase</TextBlock>
             <TextBox x:Name="PassphraseBox" PasswordChar="*" />
+
+            <!-- Self Client-only fields -->
+            <StackPanel x:Name="SelfClientPanel" Spacing="5" IsVisible="False">
+                <TextBlock>Client ID</TextBlock>
+                <TextBox x:Name="ClientIdBox" Watermark="1000.XXXXXXXX..." />
+
+                <TextBlock>Client Secret</TextBlock>
+                <TextBox x:Name="ClientSecretBox" PasswordChar="*" />
+            </StackPanel>
 
             <Button x:Name="LoginButton" Click="Login_Click">Login</Button>
         </StackPanel>
