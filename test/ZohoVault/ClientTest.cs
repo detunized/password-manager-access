@@ -1157,6 +1157,35 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
+        public void LogIn_via_self_client_recovers_when_cached_token_rejected_with_invalid_oauth_token()
+        {
+            // Arrange -- server rejects the cached access token with the OAuth-specific error
+            // code (INVALID_OAUTHTOKEN, not INVALID_TICKET). Fresh exchange then succeeds.
+            var storage = new MemoryStorage();
+            Client.SaveSelfClientTokens(
+                storage,
+                new Model.SelfClientTokens
+                {
+                    ClientId = "sc-id",
+                    Domain = DefaultDomain,
+                    AccessToken = "cached-but-rejected",
+                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
+                }
+            );
+            var flow = new RestFlow()
+                .Get(GetFixture("auth-info-invalid-oauth-token-response"))
+                .Post(GetFixture("self-client-token-success-response"))
+                .Get(GetFixture("auth-info-response"));
+            var creds = SelfClient("sc-id", "sc-secret", Region.Us);
+
+            // Act
+            using var session = Client.LogIn(creds, storage, flow);
+
+            // Assert
+            session.AccessToken.ShouldBe("1000.self_client_access.abc");
+        }
+
+        [Fact]
         public void LogIn_via_self_client_throws_when_fresh_token_also_rejected()
         {
             // Arrange -- server rejects both the cached and freshly exchanged tokens.

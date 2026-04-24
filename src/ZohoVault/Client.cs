@@ -1073,8 +1073,10 @@ namespace PasswordManagerAccess.ZohoVault
             var operation = response.Data.Operation;
             var result = operation.Result;
 
-            // This happens when the login cookies have expired.
-            if (result is { Status: "failed", ErrorCode: "INVALID_TICKET" or "Z223" })
+            // INVALID_TICKET / Z223: expired login cookies. INVALID_OAUTHTOKEN: rejected OAuth
+            // access token (device-flow cache stale, or Self Client token revoked/corrupted).
+            // All three mean "this credential is dead, re-auth and try again".
+            if (result is { Status: "failed", ErrorCode: "INVALID_TICKET" or "Z223" or "INVALID_OAUTHTOKEN" })
                 return new InvalidTicketException(operation.Name);
 
             return new InternalErrorException(

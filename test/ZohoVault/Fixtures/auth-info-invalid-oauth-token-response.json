@@ -1,0 +1,10 @@
+{
+    "operation": {
+        "name": "GET_LOGIN",
+        "result": {
+            "status": "failed",
+            "message": "INVALID_OAUTHTOKEN",
+            "error_code": "INVALID_OAUTHTOKEN"
+        }
+    }
+}
