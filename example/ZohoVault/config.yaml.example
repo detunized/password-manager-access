@@ -13,3 +13,13 @@ passphrase: pass-fraze!
 #auth: oauth
 #region: eu          # one of: us, eu, au, sg, in, inec, jp, uk, ca, sa (or a domain like "zoho.eu")
 #passphrase: pass-fraze!
+
+# --- OAuth 2.0 Self Client (Client-Credentials grant) ---
+# Fully headless: no browser, no TOTP. Register a Self Client at
+# https://api-console.zoho.<tld>/ (pick the ZohoVault.* scopes you need) and
+# paste the generated client id and secret below.
+#auth: self-client
+#client-id: 1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
+#client-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+#region: eu
+#passphrase: pass-fraze!
