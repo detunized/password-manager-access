@@ -414,7 +414,7 @@ namespace PasswordManagerAccess.ZohoVault
                     // CAPTCHA required (IN108) or previous answer was wrong (IN107). Re-prompt.
                     case "IN107":
                     case "IN108":
-                        (captchaAnswer, cdigest) = SolveCaptcha(status, token, domain, ui, attempt, rest);
+                        (captchaAnswer, cdigest) = SolveCaptcha(status, cdigest, token, domain, ui, attempt, rest);
                         continue;
                 }
 
@@ -475,7 +475,7 @@ namespace PasswordManagerAccess.ZohoVault
                     // CAPTCHA required (IN108) or previous answer was wrong (IN107). Re-prompt.
                     case "IN107":
                     case "IN108":
-                        (captchaAnswer, cdigest) = SolveCaptcha(status, token, userInfo.Domain, ui, attempt, rest);
+                        (captchaAnswer, cdigest) = SolveCaptcha(status, cdigest, token, userInfo.Domain, ui, attempt, rest);
                         continue;
                 }
 
@@ -577,9 +577,11 @@ namespace PasswordManagerAccess.ZohoVault
         }
 
         // Fetches the CAPTCHA image, hands it to the UI, and returns (answer, cdigest) to use in
-        // the next attempt. Throws CanceledMultiFactorException if the user cancels.
+        // the next attempt. The server omits `cdigest` from IN107 (incorrect answer) responses, so
+        // we fall back to the previous one. Throws CanceledMultiFactorException if the user cancels.
         internal static (string answer, string cdigest) SolveCaptcha(
             R.Status status,
+            string previousCdigest,
             string token,
             string domain,
             IUi ui,
@@ -587,7 +589,7 @@ namespace PasswordManagerAccess.ZohoVault
             RestClient rest
         )
         {
-            var cdigest = status.Cdigest;
+            var cdigest = status.Cdigest.IsNullOrEmpty() ? previousCdigest : status.Cdigest;
             if (cdigest.IsNullOrEmpty())
                 throw MakeInvalidResponseError("CAPTCHA was requested but 'cdigest' is missing");
 
@@ -609,6 +611,11 @@ namespace PasswordManagerAccess.ZohoVault
             var bytes = response.Data?.Image?.ImageBytes;
             if (bytes.IsNullOrEmpty())
                 throw MakeInvalidResponseError("CAPTCHA image is missing in the response");
+
+            // The server returns a `data:image/...;base64,<payload>` URL. Strip the prefix.
+            var comma = bytes.IndexOf(',');
+            if (comma >= 0)
+                bytes = bytes.Substring(comma + 1);
 
             return bytes.Decode64();
         }
