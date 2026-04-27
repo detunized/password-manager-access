@@ -351,7 +351,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Post(GetFixture("lookup-success-response")).ExpectUrl($"https://accounts.zoho.xyz/signin/v2/lookup/{Username}");
 
             // Act
-            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.xyz", flow);
+            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.xyz", null, flow);
 
             // Assert
             user.Id.ShouldBe("633590133");
@@ -370,7 +370,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectUrl($"https://accounts.zoho.com/signin/v2/lookup/{Username}");
 
             // Act
-            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.eu", flow);
+            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.eu", null, flow);
 
             // Assert
             user.Id.ShouldBe("633590133");
@@ -386,7 +386,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsBadCredentials(
-                () => Client.RequestUserInfo("unknown", CsrCookieValue, DefaultDomain, flow),
+                () => Client.RequestUserInfo("unknown", CsrCookieValue, DefaultDomain, null, flow),
                 "The username is invalid"
             );
         }
@@ -399,7 +399,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsInternalError(
-                () => Client.RequestUserInfo(Username, CsrCookieValue, DefaultDomain, flow),
+                () => Client.RequestUserInfo(Username, CsrCookieValue, DefaultDomain, null, flow),
                 "Unexpected response: message: 'Unknown error', status code: '600/"
             );
         }

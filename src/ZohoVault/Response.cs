@@ -114,6 +114,11 @@ namespace PasswordManagerAccess.ZohoVault.Response
 
         [JsonProperty("errors")]
         public readonly StatusError[] Errors;
+
+        // Present when the server demands a CAPTCHA (IN107/IN108). Used to fetch the image and
+        // to echo back as a form param in the next attempt.
+        [JsonProperty("cdigest")]
+        public readonly string Cdigest;
     }
 
     internal readonly struct StatusError
@@ -226,6 +231,18 @@ namespace PasswordManagerAccess.ZohoVault.Response
 
         [JsonProperty("redirect_uri")]
         public readonly string RedirectUrl;
+    }
+
+    internal class Captcha
+    {
+        [JsonProperty("captcha", Required = Required.Always)]
+        public readonly CaptchaImage Image;
+    }
+
+    internal class CaptchaImage
+    {
+        [JsonProperty("image_bytes", Required = Required.Always)]
+        public readonly string ImageBytes;
     }
 
     //

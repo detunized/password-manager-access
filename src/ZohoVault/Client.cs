@@ -162,7 +162,7 @@ namespace PasswordManagerAccess.ZohoVault
             var token = RequestToken(rest);
 
             // Each user is associated with a specific region. We get this in a form of a sign-in URL.
-            var userInfo = RequestUserInfo(credentials.Username, token, DefaultDomain, rest);
+            var userInfo = RequestUserInfo(credentials.Username, token, DefaultDomain, ui, rest);
 
             bool needLogin;
             if (TryDeserializeJson<HttpCookies>(storage.LoadString(Cookies), out var cookies))
@@ -355,52 +355,71 @@ namespace PasswordManagerAccess.ZohoVault
             }
         }
 
-        internal static UserInfo RequestUserInfo(string username, string token, string domain, RestClient rest)
+        internal static UserInfo RequestUserInfo(string username, string token, string domain, IUi ui, RestClient rest)
         {
-            var response = rest.PostForm<R.Lookup>(
-                LookupUrl(domain, username),
-                new PostParameters
+            string captchaAnswer = null;
+            string cdigest = null;
+
+            for (var attempt = 1; ; attempt++)
+            {
+                var parameters = new PostParameters
                 {
                     ["mode"] = "primary",
                     ["cli_time"] = Os.UnixMilliseconds(),
                     ["servicename"] = ServiceName,
-                },
-                headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" },
-                cookies: new HttpCookies { ["iamcsr"] = token }
-            );
+                };
+                if (captchaAnswer != null)
+                {
+                    parameters["captcha"] = captchaAnswer;
+                    parameters["cdigest"] = cdigest;
+                }
 
-            if (!response.IsSuccessful)
-                throw MakeErrorOnFailedRequest(response);
+                var response = rest.PostForm<R.Lookup>(
+                    LookupUrl(domain, username),
+                    parameters,
+                    headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" },
+                    cookies: new HttpCookies { ["iamcsr"] = token }
+                );
 
-            var status = response.Data;
+                if (!response.IsSuccessful)
+                    throw MakeErrorOnFailedRequest(response);
 
-            // Success (200..299)
-            if (status.StatusCode / 100 == 2)
-            {
-                var result = status.Result;
-                if (result == null)
-                    throw MakeInvalidResponseError("lookup result not found");
+                var status = response.Data;
 
-                return new UserInfo(result.UserId, result.Digest, UrlToDomain(result.Href));
+                // Success (200..299)
+                if (status.StatusCode / 100 == 2)
+                {
+                    var result = status.Result;
+                    if (result == null)
+                        throw MakeInvalidResponseError("lookup result not found");
+
+                    return new UserInfo(result.UserId, result.Digest, UrlToDomain(result.Href));
+                }
+
+                var error = GetError(status);
+                switch (error.Code)
+                {
+                    // User exists in another data center
+                    case "U400":
+                        var redirect = status.Redirect;
+                        if (redirect == null)
+                            throw MakeInvalidResponseError("redirect info not found");
+
+                        return RequestUserInfo(username, token, UrlToDomain(redirect.RedirectUrl), ui, rest);
+
+                    // User doesn't exist
+                    case "U401":
+                        throw new BadCredentialsException("The username is invalid");
+
+                    // CAPTCHA required (IN108) or previous answer was wrong (IN107). Re-prompt.
+                    case "IN107":
+                    case "IN108":
+                        (captchaAnswer, cdigest) = SolveCaptcha(status, token, domain, ui, attempt, rest);
+                        continue;
+                }
+
+                throw MakeInvalidResponseError(status);
             }
-
-            var error = GetError(status);
-            switch (error.Code)
-            {
-                // User exists in another data center
-                case "U400":
-                    var redirect = status.Redirect;
-                    if (redirect == null)
-                        throw MakeInvalidResponseError("redirect info not found");
-
-                    return RequestUserInfo(username, token, UrlToDomain(redirect.RedirectUrl), rest);
-
-                // User doesn't exist
-                case "U401":
-                    throw new BadCredentialsException("The username is invalid");
-            }
-
-            throw MakeInvalidResponseError(status);
         }
 
         internal static HttpCookies LogIn(UserInfo userInfo, string password, string token, IUi ui, ISecureStorage storage, RestClient rest)
@@ -413,44 +432,56 @@ namespace PasswordManagerAccess.ZohoVault
             if (haveRememberMe)
                 cookies[rememberMeKey] = rememberMeValue;
 
-            var response = rest.PostJson<R.LogIn>(
-                LogInUrl(userInfo, Os.UnixMilliseconds()),
-                parameters: new PostParameters { ["passwordauth"] = new Dictionary<string, string> { ["password"] = password } },
-                headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" },
-                cookies: cookies
-            );
+            string captchaAnswer = null;
+            string cdigest = null;
 
-            if (!response.IsSuccessful)
-                throw MakeErrorOnFailedRequest(response);
-
-            var status = response.Data;
-            if (status.StatusCode / 100 == 2)
+            for (var attempt = 1; ; attempt++)
             {
-                // Successfully logged in
-                if (SuccessErrorCodes.Contains(status.Code))
-                    return response.Cookies;
+                var url = LogInUrl(userInfo, Os.UnixMilliseconds());
+                if (captchaAnswer != null)
+                    url += $"&captcha={Uri.EscapeDataString(captchaAnswer)}&cdigest={Uri.EscapeDataString(cdigest)}";
 
-                // MFA required
-                if (status.Code == "MFA302")
-                    return LogInMfa(userInfo, status.Result, token, ui, storage, rest);
+                var response = rest.PostJson<R.LogIn>(
+                    url,
+                    parameters: new PostParameters { ["passwordauth"] = new Dictionary<string, string> { ["password"] = password } },
+                    headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" },
+                    cookies: cookies
+                );
 
+                if (!response.IsSuccessful)
+                    throw MakeErrorOnFailedRequest(response);
+
+                var status = response.Data;
+                if (status.StatusCode / 100 == 2)
+                {
+                    // Successfully logged in
+                    if (SuccessErrorCodes.Contains(status.Code))
+                        return response.Cookies;
+
+                    // MFA required
+                    if (status.Code == "MFA302")
+                        return LogInMfa(userInfo, status.Result, token, ui, storage, rest);
+
+                    throw MakeInvalidResponseError(status);
+                }
+
+                var error = GetError(status);
+                switch (error.Code)
+                {
+                    // Bad password
+                    case "IN102":
+                        throw new BadCredentialsException("The password is incorrect");
+
+                    // CAPTCHA required (IN108) or previous answer was wrong (IN107). Re-prompt.
+                    case "IN107":
+                    case "IN108":
+                        (captchaAnswer, cdigest) = SolveCaptcha(status, token, userInfo.Domain, ui, attempt, rest);
+                        continue;
+                }
+
+                // Some other error
                 throw MakeInvalidResponseError(status);
             }
-
-            var error = GetError(status);
-            switch (error.Code)
-            {
-                // Bad password
-                case "IN102":
-                    throw new BadCredentialsException("The password is incorrect");
-                // Captcha
-                case "IN107":
-                case "IN108":
-                    throw new UnsupportedFeatureException("Captcha is not supported");
-            }
-
-            // Some other error
-            throw MakeInvalidResponseError(status);
         }
 
         internal static HttpCookies LogInMfa(
@@ -543,6 +574,43 @@ namespace PasswordManagerAccess.ZohoVault
                 return response.Cookies;
 
             throw MakeInvalidResponseError(status);
+        }
+
+        // Fetches the CAPTCHA image, hands it to the UI, and returns (answer, cdigest) to use in
+        // the next attempt. Throws CanceledMultiFactorException if the user cancels.
+        internal static (string answer, string cdigest) SolveCaptcha(
+            R.Status status,
+            string token,
+            string domain,
+            IUi ui,
+            int attempt,
+            RestClient rest
+        )
+        {
+            var cdigest = status.Cdigest;
+            if (cdigest.IsNullOrEmpty())
+                throw MakeInvalidResponseError("CAPTCHA was requested but 'cdigest' is missing");
+
+            var image = RequestCaptcha(domain, cdigest, token, rest);
+            var answer = ui.SolveCaptcha(image, attempt);
+            if (answer == CaptchaAnswer.Cancel || answer.Solution.IsNullOrEmpty())
+                throw new CanceledMultiFactorException("CAPTCHA solving was canceled by the user");
+
+            return (answer.Solution, cdigest);
+        }
+
+        internal static byte[] RequestCaptcha(string domain, string cdigest, string token, RestClient rest)
+        {
+            var response = rest.Get<R.Captcha>(CaptchaUrl(domain, cdigest), cookies: new HttpCookies { ["iamcsr"] = token });
+
+            if (!response.IsSuccessful)
+                throw MakeErrorOnFailedRequest(response);
+
+            var bytes = response.Data?.Image?.ImageBytes;
+            if (bytes.IsNullOrEmpty())
+                throw MakeInvalidResponseError("CAPTCHA image is missing in the response");
+
+            return bytes.Decode64();
         }
 
         internal static void LogOut(HttpCookies cookies, string domain, RestClient rest)
@@ -1152,6 +1220,8 @@ namespace PasswordManagerAccess.ZohoVault
             $"https://accounts.{user.Domain}/signin/v2/secondary/{user.Id}/totp?digest={user.Digest}&cli_time={timestamp}&servicename={ServiceName}";
 
         private static string TrustUrl(UserInfo user) => $"https://accounts.{user.Domain}/signin/v2/secondary/{user.Id}/trust";
+
+        private static string CaptchaUrl(string domain, string cdigest) => $"https://accounts.{domain}/webclient/v1/captcha/{cdigest}?darkmode=false";
 
         private static string AuthInfoUrl(string domain) => $"https://vault.{domain}/api/json/login?OPERATION_NAME=GET_LOGIN";
 
