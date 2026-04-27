@@ -2,10 +2,12 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using PasswordManagerAccess.Example.Common;
 using PasswordManagerAccess.ZohoVault;
@@ -36,16 +38,29 @@ public partial class MainWindow : Window, IUi
             ClientIdBox.Text = clientId ?? "";
         if (config.TryGetValue("client-secret", out var clientSecret))
             ClientSecretBox.Text = clientSecret ?? "";
-        if (config.TryGetValue("auth", out var authMode) && authMode == "self-client")
-            SelfClientModeRadio.IsChecked = true;
+        if (config.TryGetValue("password", out var password))
+            PasswordBox.Text = password ?? "";
+        if (config.TryGetValue("auth", out var authMode))
+        {
+            switch (authMode)
+            {
+                case "self-client":
+                    SelfClientModeRadio.IsChecked = true;
+                    break;
+                case "user-pass":
+                    UserPassModeRadio.IsChecked = true;
+                    break;
+            }
+        }
     }
 
     private void LoginMode_Changed(object? sender, RoutedEventArgs e)
     {
-        // Toggle visibility of mode-specific fields. Fires on both selection and deselection, so
-        // it's enough to drive the panel off the Self Client radio's checked state.
+        // Toggle visibility of mode-specific fields. Fires on both selection and deselection.
         if (SelfClientPanel != null)
             SelfClientPanel.IsVisible = SelfClientModeRadio.IsChecked == true;
+        if (UserPassPanel != null)
+            UserPassPanel.IsVisible = UserPassModeRadio.IsChecked == true;
     }
 
     private async void Login_Click(object? sender, RoutedEventArgs e)
@@ -58,17 +73,20 @@ public partial class MainWindow : Window, IUi
         var passphrase = PassphraseBox.Text ?? "";
         var storage = new MultiUserPlainStorage(username);
         var isSelfClient = SelfClientModeRadio.IsChecked == true;
+        var isUserPass = UserPassModeRadio.IsChecked == true;
+        var password = PasswordBox.Text ?? "";
         var clientId = ClientIdBox.Text ?? "";
         var clientSecret = ClientSecretBox.Text ?? "";
 
         try
         {
-            // Client.LogIn is synchronous and will call back into AuthorizeOAuth on this
-            // worker thread (OAuth mode only). The UI is updated via Dispatcher.UIThread from there.
+            // Client.LogIn is synchronous and will call back into AuthorizeOAuth/SolveCaptcha on
+            // this worker thread. The UI is updated via Dispatcher.UIThread from there.
             var vault = await Task.Run(() =>
             {
-                using var session = isSelfClient
-                    ? Client.LogIn(
+                Session session;
+                if (isSelfClient)
+                    session = Client.LogIn(
                         new SelfClientCredentials
                         {
                             ClientId = clientId,
@@ -77,9 +95,23 @@ public partial class MainWindow : Window, IUi
                             Passphrase = passphrase,
                         },
                         storage
-                    )
-                    : Client.LogIn(new OAuthCredentials { Region = region, Passphrase = passphrase }, this, storage);
-                return Client.DownloadVault(session);
+                    );
+                else if (isUserPass)
+                    session = Client.LogIn(
+                        new Credentials
+                        {
+                            Username = username,
+                            Password = password,
+                            Passphrase = passphrase,
+                        },
+                        this,
+                        storage
+                    );
+                else
+                    session = Client.LogIn(new OAuthCredentials { Region = region, Passphrase = passphrase }, this, storage);
+
+                using (session)
+                    return Client.DownloadVault(session);
             });
 
             StatusText.Text = $"Got {vault.Accounts.Length} accounts";
@@ -117,8 +149,52 @@ public partial class MainWindow : Window, IUi
         });
     }
 
-    // Not used. We only demonstrate OAuth2 and Self Client paths in this example.
+    // Not used. The TOTP step is not exercised by this example.
     public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
+
+    public CaptchaAnswer SolveCaptcha(byte[] image, int attempt)
+    {
+        // SolveCaptcha is invoked on a worker thread. Block here until the user submits or cancels.
+        var pending = new TaskCompletionSource<CaptchaAnswer>();
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            using var stream = new MemoryStream(image);
+            CaptchaImage.Source = new Bitmap(stream);
+            CaptchaAnswerBox.Text = "";
+            CaptchaPrompt.Text = attempt == 1 ? "Enter the CAPTCHA shown below" : $"Incorrect, try again (attempt {attempt})";
+            CaptchaPanel.IsVisible = true;
+            _pendingCaptcha = pending;
+            CaptchaAnswerBox.Focus();
+        });
+
+        var answer = pending.Task.GetAwaiter().GetResult();
+
+        Dispatcher.UIThread.Post(() =>
+        {
+            CaptchaPanel.IsVisible = false;
+            CaptchaImage.Source = null;
+        });
+
+        return answer;
+    }
+
+    private TaskCompletionSource<CaptchaAnswer>? _pendingCaptcha;
+
+    private void CaptchaSubmit_Click(object? sender, RoutedEventArgs e)
+    {
+        var answer = (CaptchaAnswerBox.Text ?? "").Trim();
+        var pending = _pendingCaptcha;
+        _pendingCaptcha = null;
+        pending?.TrySetResult(answer.Length == 0 ? CaptchaAnswer.Cancel : new CaptchaAnswer(answer));
+    }
+
+    private void CaptchaCancel_Click(object? sender, RoutedEventArgs e)
+    {
+        var pending = _pendingCaptcha;
+        _pendingCaptcha = null;
+        pending?.TrySetResult(CaptchaAnswer.Cancel);
+    }
 
     //
     // Helpers

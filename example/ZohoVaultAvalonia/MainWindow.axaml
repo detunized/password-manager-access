@@ -13,6 +13,8 @@
                              IsChecked="True" IsCheckedChanged="LoginMode_Changed" />
                 <RadioButton x:Name="SelfClientModeRadio" GroupName="LoginMode" Content="Self Client"
                              IsCheckedChanged="LoginMode_Changed" />
+                <RadioButton x:Name="UserPassModeRadio" GroupName="LoginMode" Content="Username/Password"
+                             IsCheckedChanged="LoginMode_Changed" />
             </StackPanel>
 
             <TextBlock>Username (only used to namespace the storage file, not required for login)</TextBlock>
@@ -33,11 +35,29 @@
                 <TextBox x:Name="ClientSecretBox" PasswordChar="*" />
             </StackPanel>
 
+            <!-- Username/Password-only fields -->
+            <StackPanel x:Name="UserPassPanel" Spacing="5" IsVisible="False">
+                <TextBlock>Password</TextBlock>
+                <TextBox x:Name="PasswordBox" PasswordChar="*" />
+            </StackPanel>
+
             <Button x:Name="LoginButton" Click="Login_Click">Login</Button>
         </StackPanel>
 
         <!-- WebView for OAuth -->
         <WebView x:Name="AuthWebView" Grid.Row="1" IsVisible="False" />
+
+        <!-- CAPTCHA prompt -->
+        <StackPanel x:Name="CaptchaPanel" Grid.Row="1" IsVisible="False"
+                    HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
+            <TextBlock x:Name="CaptchaPrompt" Text="Enter the CAPTCHA shown below" />
+            <Image x:Name="CaptchaImage" Width="200" Height="75" Stretch="None" />
+            <TextBox x:Name="CaptchaAnswerBox" Width="200" />
+            <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                <Button x:Name="CaptchaSubmit" Content="Submit" Click="CaptchaSubmit_Click" />
+                <Button x:Name="CaptchaCancel" Content="Cancel" Click="CaptchaCancel_Click" />
+            </StackPanel>
+        </StackPanel>
 
         <!-- Status -->
         <TextBlock x:Name="StatusText" Grid.Row="2" Margin="10" Foreground="Teal" TextWrapping="Wrap" />
