@@ -18,6 +18,13 @@ namespace PasswordManagerAccess.ZohoVault.Ui
 
         // To cancel return Passcode.Cancel
         public abstract Passcode ProvideGoogleAuthPasscode();
+
+        // Called when the username/password flow gets challenged with a CAPTCHA. `image` is the
+        // raw PNG bytes; return the user's answer or CaptchaAnswer.Cancel to abort. `attempt` is
+        // 1 for the first prompt and grows on each retry after an incorrect answer.
+        //
+        // Default implementation cancels so existing IUi implementers don't need to change.
+        CaptchaAnswer SolveCaptcha(byte[] image, int attempt) => CaptchaAnswer.Cancel;
     }
 
     // Passcode result
@@ -33,6 +40,18 @@ namespace PasswordManagerAccess.ZohoVault.Ui
         {
             Code = code;
             RememberMe = rememberMe;
+        }
+    }
+
+    public class CaptchaAnswer
+    {
+        public static readonly CaptchaAnswer Cancel = new CaptchaAnswer("");
+
+        public readonly string Solution;
+
+        public CaptchaAnswer(string solution)
+        {
+            Solution = solution;
         }
     }
 }
