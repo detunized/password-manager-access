@@ -2,6 +2,7 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System;
+using System.IO;
 using System.Threading;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.Example.Common;
@@ -40,6 +41,17 @@ namespace PasswordManagerAccess.Example.ZohoVault
             Console.WriteLine("Remember this device: no");
 
             return new Passcode(totp, false);
+        }
+
+        public CaptchaAnswer SolveCaptcha(byte[] image, int attempt)
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"zoho-captcha-{Environment.ProcessId}-{attempt}.png");
+            File.WriteAllBytes(path, image);
+
+            Console.WriteLine();
+            Console.WriteLine($"CAPTCHA image saved to: {path}");
+            var answer = GetAnswer($"Please enter the CAPTCHA shown in the image {PressEnterToCancel}");
+            return answer == "" ? CaptchaAnswer.Cancel : new CaptchaAnswer(answer);
         }
 
         //
