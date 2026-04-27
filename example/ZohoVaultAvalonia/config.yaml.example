@@ -10,7 +10,7 @@ region: eu          # one of: us, eu, au, sg, in, inec, jp, uk, ca, sa (or a dom
 passphrase: pass-fraze!
 
 # Pick the login mode the form opens in. Defaults to the OAuth device flow.
-# Same key as the CLI example: set to "self-client" to start in Self Client mode.
+# Same key as the CLI example: "self-client" or "user-pass".
 #auth: self-client
 
 # Self Client (Client-Credentials grant) fields. Register a Self Client at
@@ -18,3 +18,6 @@ passphrase: pass-fraze!
 # ZohoVault.secrets.READ (the minimum this library needs).
 #client-id: 1000.XXXXXXXXXXXXXXXXXXXXXXXXXXXXXX
 #client-secret: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+
+# Username/password mode. The UI also prompts for a CAPTCHA if Zoho asks for one.
+#password: passw0rd!
