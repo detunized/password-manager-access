@@ -9,6 +9,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using OneOf;
 using PasswordManagerAccess.Example.Common;
 using PasswordManagerAccess.ZohoVault;
 using PasswordManagerAccess.ZohoVault.Ui;
@@ -152,10 +153,11 @@ public partial class MainWindow : Window, IUi
     // Not used. The TOTP step is not exercised by this example.
     public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
 
-    public CaptchaAnswer SolveCaptcha(byte[] image, int attempt)
+    public OneOf<CaptchaSolution, Canceled> SolveCaptcha(byte[] image, int attempt, CancellationToken cancellationToken)
     {
         // SolveCaptcha is invoked on a worker thread. Block here until the user submits or cancels.
-        var pending = new TaskCompletionSource<CaptchaAnswer>();
+        var pending = new TaskCompletionSource<OneOf<CaptchaSolution, Canceled>>();
+        using var registration = cancellationToken.Register(() => pending.TrySetResult(new Canceled("operation canceled")));
 
         Dispatcher.UIThread.Post(() =>
         {
@@ -168,7 +170,7 @@ public partial class MainWindow : Window, IUi
             CaptchaAnswerBox.Focus();
         });
 
-        var answer = pending.Task.GetAwaiter().GetResult();
+        var result = pending.Task.GetAwaiter().GetResult();
 
         Dispatcher.UIThread.Post(() =>
         {
@@ -176,24 +178,24 @@ public partial class MainWindow : Window, IUi
             CaptchaImage.Source = null;
         });
 
-        return answer;
+        return result;
     }
 
-    private TaskCompletionSource<CaptchaAnswer>? _pendingCaptcha;
+    private TaskCompletionSource<OneOf<CaptchaSolution, Canceled>>? _pendingCaptcha;
 
     private void CaptchaSubmit_Click(object? sender, RoutedEventArgs e)
     {
         var answer = (CaptchaAnswerBox.Text ?? "").Trim();
         var pending = _pendingCaptcha;
         _pendingCaptcha = null;
-        pending?.TrySetResult(answer.Length == 0 ? CaptchaAnswer.Cancel : new CaptchaAnswer(answer));
+        pending?.TrySetResult(answer.Length == 0 ? new Canceled("empty answer") : new CaptchaSolution(answer));
     }
 
     private void CaptchaCancel_Click(object? sender, RoutedEventArgs e)
     {
         var pending = _pendingCaptcha;
         _pendingCaptcha = null;
-        pending?.TrySetResult(CaptchaAnswer.Cancel);
+        pending?.TrySetResult(new Canceled("user clicked Cancel"));
     }
 
     //

@@ -594,11 +594,13 @@ namespace PasswordManagerAccess.ZohoVault
                 throw MakeInvalidResponseError("CAPTCHA was requested but 'cdigest' is missing");
 
             var image = RequestCaptcha(domain, cdigest, token, rest);
-            var answer = ui.SolveCaptcha(image, attempt);
-            if (answer == CaptchaAnswer.Cancel || answer.Solution.IsNullOrEmpty())
-                throw new CanceledMultiFactorException("CAPTCHA solving was canceled by the user");
+            var result = ui.SolveCaptcha(image, attempt, CancellationToken.None);
+            if (result.TryPickT1(out var canceled, out var solution))
+                throw new CanceledMultiFactorException($"CAPTCHA solving was canceled: {canceled.Reason}");
+            if (solution.Answer.IsNullOrEmpty())
+                throw new CanceledMultiFactorException("CAPTCHA solving was canceled: empty answer");
 
-            return (answer.Solution, cdigest);
+            return (solution.Answer, cdigest);
         }
 
         internal static byte[] RequestCaptcha(string domain, string cdigest, string token, RestClient rest)

@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using System.Threading;
+using OneOf;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.Example.Common;
 using PasswordManagerAccess.ZohoVault;
@@ -43,7 +44,7 @@ namespace PasswordManagerAccess.Example.ZohoVault
             return new Passcode(totp, false);
         }
 
-        public CaptchaAnswer SolveCaptcha(byte[] image, int attempt)
+        public OneOf<CaptchaSolution, Canceled> SolveCaptcha(byte[] image, int attempt, CancellationToken cancellationToken)
         {
             var path = Path.Combine(Path.GetTempPath(), $"zoho-captcha-{Environment.ProcessId}-{attempt}.png");
             File.WriteAllBytes(path, image);
@@ -51,7 +52,7 @@ namespace PasswordManagerAccess.Example.ZohoVault
             Console.WriteLine();
             Console.WriteLine($"CAPTCHA image saved to: {path}");
             var answer = GetAnswer($"Please enter the CAPTCHA shown in the image {PressEnterToCancel}");
-            return answer == "" ? CaptchaAnswer.Cancel : new CaptchaAnswer(answer);
+            return answer == "" ? new Canceled("user pressed ENTER") : new CaptchaSolution(answer);
         }
 
         //

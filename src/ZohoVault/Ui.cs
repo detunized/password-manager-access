@@ -2,6 +2,7 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System.Threading;
+using OneOf;
 
 namespace PasswordManagerAccess.ZohoVault.Ui
 {
@@ -20,11 +21,13 @@ namespace PasswordManagerAccess.ZohoVault.Ui
         public abstract Passcode ProvideGoogleAuthPasscode();
 
         // Called when the username/password flow gets challenged with a CAPTCHA. `image` is the
-        // raw PNG bytes; return the user's answer or CaptchaAnswer.Cancel to abort. `attempt` is
-        // 1 for the first prompt and grows on each retry after an incorrect answer.
+        // raw PNG bytes; return either a `CaptchaSolution` with the user's answer or `Canceled`
+        // to abort. `attempt` is 1 for the first prompt and grows on each retry after an
+        // incorrect answer.
         //
         // Default implementation cancels so existing IUi implementers don't need to change.
-        CaptchaAnswer SolveCaptcha(byte[] image, int attempt) => CaptchaAnswer.Cancel;
+        OneOf<CaptchaSolution, Canceled> SolveCaptcha(byte[] image, int attempt, CancellationToken cancellationToken) =>
+            new Canceled("CAPTCHA solving is not implemented");
     }
 
     // Passcode result
@@ -43,15 +46,7 @@ namespace PasswordManagerAccess.ZohoVault.Ui
         }
     }
 
-    public class CaptchaAnswer
-    {
-        public static readonly CaptchaAnswer Cancel = new CaptchaAnswer("");
+    public record CaptchaSolution(string Answer);
 
-        public readonly string Solution;
-
-        public CaptchaAnswer(string solution)
-        {
-            Solution = solution;
-        }
-    }
+    public record Canceled(string Reason);
 }
