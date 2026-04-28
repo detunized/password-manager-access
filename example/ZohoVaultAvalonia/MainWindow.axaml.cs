@@ -104,6 +104,7 @@ public partial class MainWindow : Window, IUi
                             Username = username,
                             Password = password,
                             Passphrase = passphrase,
+                            Region = region,
                         },
                         this,
                         storage

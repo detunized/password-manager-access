@@ -10,6 +10,10 @@ public record Credentials
     public required string Username { get; init; }
     public required string Password { get; init; }
     public required string Passphrase { get; init; }
+
+    // Optional. The lookup endpoint redirects to the user's actual data center anyway, but
+    // starting from the right region saves a round trip and one extra CAPTCHA prompt.
+    public Region Region { get; init; } = Region.Us;
 }
 
 public record OAuthCredentials

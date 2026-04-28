@@ -161,8 +161,10 @@ namespace PasswordManagerAccess.ZohoVault
             // cookies and in the request data.
             var token = RequestToken(rest);
 
-            // Each user is associated with a specific region. We get this in a form of a sign-in URL.
-            var userInfo = RequestUserInfo(credentials.Username, token, DefaultDomain, ui, rest);
+            // Each user is associated with a specific region. The lookup follows U400 redirects if
+            // we start from the wrong one, but the right starting region saves a round trip and
+            // one extra CAPTCHA prompt.
+            var userInfo = RequestUserInfo(credentials.Username, token, DomainOf(credentials.Region), ui, rest);
 
             bool needLogin;
             if (TryDeserializeJson<HttpCookies>(storage.LoadString(Cookies), out var cookies))
@@ -1233,8 +1235,6 @@ namespace PasswordManagerAccess.ZohoVault
         //
         // Data
         //
-
-        private const string DefaultDomain = "zoho.com";
 
         private const string ServiceName = "ZohoVault";
         private const string OAuthScope = "ZohoVault.secrets.READ";

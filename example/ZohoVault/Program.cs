@@ -144,6 +144,7 @@ namespace PasswordManagerAccess.Example.ZohoVault
                             Username = config["username"],
                             Password = config["password"],
                             Passphrase = config["passphrase"],
+                            Region = config.TryGetValue("region", out var r) && !string.IsNullOrWhiteSpace(r) ? ParseRegion(r) : Region.Us,
                         },
                         ui,
                         storage
