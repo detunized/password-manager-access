@@ -328,7 +328,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Get("", cookies: OAuthCookies).ExpectUrl("https://accounts.zoho.com/oauth/v2/auth?");
 
             // Act
-            var token = Client.RequestToken(flow);
+            var token = Client.RequestToken(DefaultDomain, flow);
 
             // Assert
             token.ShouldBe(CsrCookieValue);
@@ -341,7 +341,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Get("");
 
             // Act/Assert
-            Exceptions.AssertThrowsInternalError(() => Client.RequestToken(flow), "cookie is not set by the server");
+            Exceptions.AssertThrowsInternalError(() => Client.RequestToken(DefaultDomain, flow), "cookie is not set by the server");
         }
 
         [Fact]

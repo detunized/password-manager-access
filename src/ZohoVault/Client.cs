@@ -157,14 +157,16 @@ namespace PasswordManagerAccess.ZohoVault
         {
             var rest = new RestClient(transport, defaultHeaders: Headers);
 
+            // The lookup follows U400 redirects if we start from the wrong region, but the right
+            // starting region saves a round trip and one extra CAPTCHA prompt.
+            var domain = DomainOf(credentials.Region);
+
             // This token is needed to access other pages of the login flow. It's sent via headers,
             // cookies and in the request data.
-            var token = RequestToken(rest);
+            var token = RequestToken(domain, rest);
 
-            // Each user is associated with a specific region. The lookup follows U400 redirects if
-            // we start from the wrong one, but the right starting region saves a round trip and
-            // one extra CAPTCHA prompt.
-            var userInfo = RequestUserInfo(credentials.Username, token, DomainOf(credentials.Region), ui, rest);
+            // Each user is associated with a specific region. We get this in a form of a sign-in URL.
+            var userInfo = RequestUserInfo(credentials.Username, token, domain, ui, rest);
 
             bool needLogin;
             if (TryDeserializeJson<HttpCookies>(storage.LoadString(Cookies), out var cookies))
@@ -330,9 +332,9 @@ namespace PasswordManagerAccess.ZohoVault
             return uri.Host.Substring(hostPrefix.Length);
         }
 
-        internal static string RequestToken(RestClient rest)
+        internal static string RequestToken(string domain, RestClient rest)
         {
-            var loginPage = rest.Get(LoginPageUrl);
+            var loginPage = rest.Get(LoginPageUrl(domain));
             if (!loginPage.IsSuccessful)
                 throw MakeErrorOnFailedRequest(loginPage);
 
@@ -1239,7 +1241,8 @@ namespace PasswordManagerAccess.ZohoVault
         private const string ServiceName = "ZohoVault";
         private const string OAuthScope = "ZohoVault.secrets.READ";
 
-        private static readonly string LoginPageUrl = $"https://accounts.zoho.com/oauth/v2/auth?response_type=code&scope={OAuthScope}&prompt=consent";
+        private static string LoginPageUrl(string domain) =>
+            $"https://accounts.{domain}/oauth/v2/auth?response_type=code&scope={OAuthScope}&prompt=consent";
 
         private static string LookupUrl(string domain, string username) => $"https://accounts.{domain}/signin/v2/lookup/{username}";
 
