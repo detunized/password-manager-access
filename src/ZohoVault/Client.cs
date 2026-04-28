@@ -639,12 +639,12 @@ namespace PasswordManagerAccess.ZohoVault
             if (bytes.IsNullOrEmpty())
                 throw MakeInvalidResponseError("CAPTCHA image is missing in the response");
 
-            // The server returns a `data:image/...;base64,<payload>` URL. Strip the prefix.
-            var comma = bytes.IndexOf(',');
-            if (comma >= 0)
-                bytes = bytes.Substring(comma + 1);
+            // The server returns a `data:image/png;base64,<payload>` URL.
+            const string prefix = "data:image/png;base64,";
+            if (!bytes.StartsWith(prefix, StringComparison.Ordinal))
+                throw MakeInvalidResponseError($"CAPTCHA image has unexpected encoding: '{bytes[..Math.Min(40, bytes.Length)]}...'");
 
-            return bytes.Decode64();
+            return bytes[prefix.Length..].Decode64();
         }
 
         internal static void LogOut(HttpCookies cookies, string domain, RestClient rest)
