@@ -1,5 +1,46 @@
 # Upgrade notes
 
+## To 33.3.0
+
+### ZohoVault
+
+Backwards compatible. Two additions to the username/password flow:
+
+**1. CAPTCHA support.** `IUi` gained a `SolveCaptcha` method with a default no-op implementation,
+so existing implementers don't need to change. To support CAPTCHA challenges (Zoho serves one
+whenever it doesn't trust the client/IP), override:
+
+```cs
+OneOf<CaptchaSolution, Canceled> SolveCaptcha(byte[] image, int attempt, CancellationToken cancellationToken)
+{
+    // image is a PNG. Show it to the user, return their answer or a Canceled result.
+    var answer = ShowCaptchaDialog(image);
+    return answer == null ? new Canceled("user canceled") : new CaptchaSolution(answer);
+}
+```
+
+`attempt` starts at 1 and increments on each retry after an incorrect answer (Zoho returns IN107).
+Without an override, accounts that get a CAPTCHA challenge will throw `CanceledMultiFactorException`
+on login.
+
+**2. Optional `Region` on `Credentials`.** Defaults to `Region.Us`. Setting it to the user's actual
+region skips a round-trip redirect and one CAPTCHA prompt:
+
+```cs
+var session = Client.LogIn(
+    new Credentials
+    {
+        Username = "user@example.com",
+        Password = password,
+        Passphrase = passphrase,
+        Region = Region.Eu, // optional, defaults to Us
+    },
+    ui,
+    storage);
+```
+
+Use `example/ZohoVault` (CLI) or `example/ZohoVaultAvalonia` (GUI) as a reference.
+
 ## To 33.2.0
 
 ### ZohoVault

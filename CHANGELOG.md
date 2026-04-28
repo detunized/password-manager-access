@@ -1,5 +1,12 @@
 # Changelog
 
+## 33.3.0
+  - ZohoVault: added CAPTCHA support to the username/password login flow via a new
+    `IUi.SolveCaptcha` hook (default no-op preserves backwards compatibility, see UPGRADE.md)
+  - ZohoVault: `Credentials` now has an optional `Region` (defaults to `Region.Us`) so the lookup
+    can start at the right data center and avoid an extra round trip / CAPTCHA prompt
+  - ZohoVault: added the username/password mode with an in-app CAPTCHA prompt to the Avalonia example
+
 ## 33.2.0
   - ZohoVault: added OAuth 2.0 Self Client (Client-Credentials grant) login via
     `Client.LogIn(SelfClientCredentials, ...)` fully non-interactive mode (see UPGRADE.md for
