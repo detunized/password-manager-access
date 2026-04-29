@@ -1,5 +1,12 @@
 # Changelog
 
+## 33.4.0
+  - ZohoVault: username/password login now mimics a real browser more closely, so CAPTCHA is rarely
+    prompted
+  - ZohoVault: fixed a bug where reconnects re-prompted for CAPTCHA instead of reusing the saved session
+  - ZohoVault: fixed a bug where a wrong CAPTCHA answer would fail the login instead of allowing a
+    retry
+
 ## 33.3.0
   - ZohoVault: added CAPTCHA support to the username/password login flow via a new
     `IUi.SolveCaptcha` hook (default no-op preserves backwards compatibility, see UPGRADE.md)
