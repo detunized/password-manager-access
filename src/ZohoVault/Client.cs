@@ -1,6 +1,11 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+// Uncomment to deliberately make auth-flow requests look bot-like so the server demands a
+// CAPTCHA on the lookup endpoint. Used to exercise WithCaptchaRetry / SolveCaptcha against
+// the live server. Must NOT ship enabled.
+//#define TRIGGER_CAPTCHA
+
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -373,7 +378,11 @@ namespace PasswordManagerAccess.ZohoVault
                         LookupUrl(domain, username),
                         parameters,
                         headers: AuthFlowHeaders(domain, token),
+#if TRIGGER_CAPTCHA
+                        cookies: new HttpCookies { ["iamcsr"] = token }
+#else
                         cookies: cookies
+#endif
                     );
                 }
             );
@@ -586,7 +595,6 @@ namespace PasswordManagerAccess.ZohoVault
             where T : R.Status
         {
             CaptchaInput captcha = null;
-            string previousCdigest = null;
 
             for (var attempt = 1; ; attempt++)
             {
@@ -602,17 +610,24 @@ namespace PasswordManagerAccess.ZohoVault
                 if (error.Code is not ("IN107" or "IN108"))
                     return response;
 
-                captcha = SolveCaptcha(status, previousCdigest, token, domain, cookies, ui, attempt, rest);
-                previousCdigest = captcha.Cdigest;
+                // Wrong-answer IN107 doesn't include a fresh `cdigest`, and the previous one is
+                // single-use -- the server invalidates it on submit, right or wrong. Drop the
+                // stale answer and re-issue the underlying request without one so the server
+                // hands us a new challenge.
+                if (captcha != null && status.Cdigest.IsNullOrEmpty())
+                {
+                    captcha = null;
+                    continue;
+                }
+
+                captcha = SolveCaptcha(status, token, domain, cookies, ui, attempt, rest);
             }
         }
 
-        // Fetches the CAPTCHA image and hands it to the UI. The server omits `cdigest` from IN107
-        // (incorrect answer) responses, so we fall back to the previous one. Throws
-        // CanceledMultiFactorException if the user cancels.
+        // Fetches the CAPTCHA image and hands it to the UI. Throws CanceledMultiFactorException
+        // if the user cancels.
         internal static CaptchaInput SolveCaptcha(
             R.Status status,
-            string previousCdigest,
             string token,
             string domain,
             HttpCookies cookies,
@@ -621,18 +636,17 @@ namespace PasswordManagerAccess.ZohoVault
             RestClient rest
         )
         {
-            var cdigest = status.Cdigest.IsNullOrEmpty() ? previousCdigest : status.Cdigest;
-            if (cdigest.IsNullOrEmpty())
+            if (status.Cdigest.IsNullOrEmpty())
                 throw MakeInvalidResponseError("CAPTCHA was requested but 'cdigest' is missing");
 
-            var image = RequestCaptcha(domain, cdigest, token, cookies, rest);
+            var image = RequestCaptcha(domain, status.Cdigest, token, cookies, rest);
             var result = ui.SolveCaptcha(image, attempt, CancellationToken.None);
             if (result.TryPickT1(out var canceled, out var solution))
                 throw new CanceledMultiFactorException($"CAPTCHA solving was canceled: {canceled.Reason}");
             if (solution.Answer.IsNullOrEmpty())
                 throw new CanceledMultiFactorException("CAPTCHA solving was canceled: empty answer");
 
-            return new CaptchaInput(solution.Answer, cdigest);
+            return new CaptchaInput(solution.Answer, status.Cdigest);
         }
 
         internal static byte[] RequestCaptcha(string domain, string cdigest, string token, HttpCookies cookies, RestClient rest)
@@ -829,15 +843,14 @@ namespace PasswordManagerAccess.ZohoVault
         // their absence. The mfaToken is only set on the post-password (TOTP, trust) calls.
         private static HttpHeaders AuthFlowHeaders(string domain, string token, string mfaToken = null)
         {
-            var headers = new HttpHeaders
-            {
-                ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}",
-                ["Origin"] = $"https://accounts.{domain}",
-                ["Referer"] = $"https://accounts.{domain}/signin?servicename={ServiceName}",
-                ["Sec-Fetch-Dest"] = "empty",
-                ["Sec-Fetch-Mode"] = "cors",
-                ["Sec-Fetch-Site"] = "same-origin",
-            };
+            var headers = new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" };
+#if !TRIGGER_CAPTCHA
+            headers["Origin"] = $"https://accounts.{domain}";
+            headers["Referer"] = $"https://accounts.{domain}/signin?servicename={ServiceName}";
+            headers["Sec-Fetch-Dest"] = "empty";
+            headers["Sec-Fetch-Mode"] = "cors";
+            headers["Sec-Fetch-Site"] = "same-origin";
+#endif
             if (mfaToken != null)
                 headers["Z-Authorization"] = $"Zoho-ticket {mfaToken}";
             return headers;
