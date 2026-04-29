@@ -17,9 +17,6 @@ internal static class Model
     // Persisted to ISecureStorage. AccessTokenExpiresAt is Unix milliseconds.
     public record OAuthTokens
     {
-        [JsonProperty("domain")]
-        public required string Domain { get; init; }
-
         [JsonProperty("access_token")]
         public required string AccessToken { get; init; }
 
@@ -37,9 +34,6 @@ internal static class Model
     {
         [JsonProperty("client_id")]
         public required string ClientId { get; init; }
-
-        [JsonProperty("domain")]
-        public required string Domain { get; init; }
 
         [JsonProperty("access_token")]
         public required string AccessToken { get; init; }

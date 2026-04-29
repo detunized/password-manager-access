@@ -107,6 +107,65 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
+        public void LogIn_with_cached_cookies_skips_lookup_and_full_login()
+        {
+            // Arrange -- pre-seeded cookies allow the client to skip the captcha-protected
+            // lookup endpoint and validate the session directly with AuthInfo.
+            var storage = new MemoryStorage(new Dictionary<string, string> { ["cookies"] = JsonConvert.SerializeObject(LoginCookies) });
+            var flow = new RestFlow()
+                .Get(GetFixture("auth-info-response"))
+                .ExpectUrl($"https://vault.{DefaultDomain}/api/json/login?OPERATION_NAME=GET_LOGIN");
+
+            // Act
+            using var session = Client.LogIn(
+                new Credentials
+                {
+                    Username = Username,
+                    Password = Password,
+                    Passphrase = TestData.Passphrase,
+                },
+                ui: null!,
+                storage,
+                flow
+            );
+
+            // Assert
+            session.Cookies.ShouldContainKeyAndValue(LoginCookieName, LoginCookieValue);
+        }
+
+        [Fact]
+        public void LogIn_falls_back_to_full_login_when_cached_cookies_are_rejected()
+        {
+            // Arrange -- stale cookies in storage; AuthInfo returns INVALID_TICKET so the
+            // client wipes them and runs a full login.
+            var storage = new MemoryStorage(
+                new Dictionary<string, string> { ["cookies"] = JsonConvert.SerializeObject(new Dictionary<string, string> { ["stale"] = "yes" }) }
+            );
+            var flow = new RestFlow()
+                .Get(GetFixture("auth-info-invalid-ticket-response"))
+                .Get("", cookies: OAuthCookies)
+                .Post(GetFixture("lookup-success-response"))
+                .Post(GetFixture("login-success-response"), cookies: LoginCookies)
+                .Get(GetFixture("auth-info-response"));
+
+            // Act
+            using var session = Client.LogIn(
+                new Credentials
+                {
+                    Username = Username,
+                    Password = Password,
+                    Passphrase = TestData.Passphrase,
+                },
+                ui: null!,
+                storage,
+                flow
+            );
+
+            // Assert
+            session.Cookies.ShouldContainKeyAndValue(LoginCookieName, LoginCookieValue);
+        }
+
+        [Fact]
         public void Open_returns_shared_accounts()
         {
             // Arrange
@@ -328,10 +387,11 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Get("", cookies: OAuthCookies).ExpectUrl("https://accounts.zoho.com/oauth/v2/auth?");
 
             // Act
-            var token = Client.RequestToken(DefaultDomain, flow);
+            var (token, cookies) = Client.RequestToken(DefaultDomain, flow);
 
             // Assert
             token.ShouldBe(CsrCookieValue);
+            cookies[CsrCookieName].ShouldBe(CsrCookieValue);
         }
 
         [Fact]
@@ -351,7 +411,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Post(GetFixture("lookup-success-response")).ExpectUrl($"https://accounts.zoho.xyz/signin/v2/lookup/{Username}");
 
             // Act
-            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.xyz", null, flow);
+            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.xyz", MakeCsrCookies(), null, flow);
 
             // Assert
             user.Id.ShouldBe("633590133");
@@ -370,7 +430,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectUrl($"https://accounts.zoho.com/signin/v2/lookup/{Username}");
 
             // Act
-            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.eu", null, flow);
+            var user = Client.RequestUserInfo(Username, CsrCookieValue, "zoho.eu", MakeCsrCookies(), null, flow);
 
             // Assert
             user.Id.ShouldBe("633590133");
@@ -386,7 +446,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsBadCredentials(
-                () => Client.RequestUserInfo("unknown", CsrCookieValue, DefaultDomain, null, flow),
+                () => Client.RequestUserInfo("unknown", CsrCookieValue, DefaultDomain, MakeCsrCookies(), null, flow),
                 "The username is invalid"
             );
         }
@@ -399,7 +459,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsInternalError(
-                () => Client.RequestUserInfo(Username, CsrCookieValue, DefaultDomain, null, flow),
+                () => Client.RequestUserInfo(Username, CsrCookieValue, DefaultDomain, MakeCsrCookies(), null, flow),
                 "Unexpected response: message: 'Unknown error', status code: '600/"
             );
         }
@@ -415,7 +475,8 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectCookie("iamcsr", CsrCookieValue);
 
             // Act
-            var cookies = Client.LogIn(UserInfo, Password, CsrCookieValue, null, GetStorage(), flow);
+            var cookies = MakeCsrCookies();
+            Client.LogIn(UserInfo, Password, CsrCookieValue, cookies, null, GetStorage(), flow);
 
             // Assert
             cookies[LoginCookieName].ShouldBe(LoginCookieValue);
@@ -428,7 +489,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var flow = new RestFlow().Post(GetFixture("login-success-response"), cookies: LoginCookies).ExpectUrl("https://accounts.zoho.eu/signin/");
 
             // Act
-            Client.LogIn(new Client.UserInfo("id", "digest", "zoho.eu"), Password, CsrCookieValue, null, GetStorage(), flow);
+            Client.LogIn(new Client.UserInfo("id", "digest", "zoho.eu"), Password, CsrCookieValue, MakeCsrCookies(), null, GetStorage(), flow);
         }
 
         [Fact]
@@ -439,7 +500,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsBadCredentials(
-                () => Client.LogIn(UserInfo, Password, CsrCookieValue, null, GetStorage(), flow),
+                () => Client.LogIn(UserInfo, Password, CsrCookieValue, MakeCsrCookies(), null, GetStorage(), flow),
                 "The password is incorrect"
             );
         }
@@ -452,7 +513,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsCanceledMultiFactor(
-                () => Client.LogIn(UserInfo, Password, CsrCookieValue, new CancellingUi(), GetStorage(), flow),
+                () => Client.LogIn(UserInfo, Password, CsrCookieValue, MakeCsrCookies(), new CancellingUi(), GetStorage(), flow),
                 "is canceled by the user"
             );
         }
@@ -465,7 +526,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             // Act/Assert
             Exceptions.AssertThrowsInternalError(
-                () => Client.LogIn(UserInfo, Password, CsrCookieValue, null, GetStorage(), flow),
+                () => Client.LogIn(UserInfo, Password, CsrCookieValue, MakeCsrCookies(), null, GetStorage(), flow),
                 "Unexpected response: message: 'Unknown error', status code: '600/"
             );
         }
@@ -479,7 +540,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectCookie(RememberMeCookieName, RememberMeCookieValue);
 
             // Act
-            Client.LogIn(UserInfo, Password, CsrCookieValue, null, GetStorage(), flow);
+            Client.LogIn(UserInfo, Password, CsrCookieValue, MakeCsrCookies(), null, GetStorage(), flow);
         }
 
         [Fact]
@@ -492,7 +553,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .Post(GetFixture("trust-success-response"));
 
             // Act
-            Client.LogIn(UserInfo, Password, CsrCookieValue, new OtpProvidingUi(), GetEmptyStorage(), flow);
+            Client.LogIn(UserInfo, Password, CsrCookieValue, MakeCsrCookies(), new OtpProvidingUi(), GetEmptyStorage(), flow);
         }
 
         [Fact]
@@ -507,7 +568,8 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 .ExpectContent("{\"trust\":true}");
 
             // Act
-            var cookies = Client.LogIn(UserInfo, Password, CsrCookieValue, new OtpProvidingUi(), GetStorage(), flow);
+            var cookies = MakeCsrCookies();
+            Client.LogIn(UserInfo, Password, CsrCookieValue, cookies, new OtpProvidingUi(), GetStorage(), flow);
 
             // Assert
             cookies[LoginCookieName].ShouldBe(LoginCookieValue);
@@ -786,7 +848,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
             // Arrange -- cached access token not yet expired
             var stored = new Model.OAuthTokens
             {
-                Domain = "zoho.com",
                 AccessToken = "cached-token",
                 AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                 RefreshToken = "unused",
@@ -805,7 +866,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
             // Arrange -- cached token already past its expiry
             var stored = new Model.OAuthTokens
             {
-                Domain = "zoho.com",
                 AccessToken = "stale-token",
                 AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
                 RefreshToken = "refresh",
@@ -825,7 +885,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
             var storage = new MemoryStorage();
             var stored = new Model.OAuthTokens
             {
-                Domain = "zoho.com",
                 AccessToken = "stale-token",
                 AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
                 RefreshToken = "refresh",
@@ -856,7 +915,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
             ui.PresentedUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode?");
             var saved = Client.LoadOAuthTokens(storage);
             saved.RefreshToken.ShouldBe("1004.refresh_token_xyz.456");
-            saved.Domain.ShouldBe("zoho.com");
         }
 
         [Fact]
@@ -872,35 +930,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
         }
 
         [Fact]
-        public void LogIn_via_oauth_wipes_tokens_and_runs_device_flow_on_region_change()
-        {
-            // Arrange -- stored tokens belong to a different region than the one we're logging into
-            var storage = new MemoryStorage();
-            Client.SaveOAuthTokens(
-                storage,
-                new Model.OAuthTokens
-                {
-                    Domain = "zoho.eu",
-                    AccessToken = "old-access",
-                    AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
-                    RefreshToken = "old-refresh",
-                }
-            );
-            var ui = new RecordingOAuthUi();
-            var flow = new RestFlow()
-                .Post(GetFixture("oauth-device-code-response"))
-                .Post(GetFixture("oauth-token-success-response"))
-                .Get(GetFixture("auth-info-response"));
-
-            // Act
-            using var session = Client.LogIn(new OAuthCredentials { Region = Region.Us, Passphrase = TestData.Passphrase }, ui, storage, flow);
-
-            // Assert
-            session.AccessToken.ShouldBe("1004.access_token_abc.123");
-            Client.LoadOAuthTokens(storage).Domain.ShouldBe("zoho.com");
-        }
-
-        [Fact]
         public void Open_via_oauth_returns_accounts()
         {
             // Arrange -- cached access token skips the device flow; GET_LOGIN + OPEN_VAULT follow.
@@ -909,7 +938,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 storage,
                 new Model.OAuthTokens
                 {
-                    Domain = DefaultDomain,
                     AccessToken = "cached-token",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                     RefreshToken = "refresh",
@@ -940,7 +968,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 storage,
                 new Model.OAuthTokens
                 {
-                    Domain = DefaultDomain,
                     AccessToken = "cached-but-rejected",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                     RefreshToken = "good-refresh",
@@ -969,7 +996,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 storage,
                 new Model.OAuthTokens
                 {
-                    Domain = DefaultDomain,
                     AccessToken = "cached-but-rejected",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                     RefreshToken = "stale-refresh",
@@ -1045,7 +1071,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 new Model.SelfClientTokens
                 {
                     ClientId = "sc-id",
-                    Domain = "zoho.com",
                     AccessToken = "cached-token",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                 }
@@ -1070,7 +1095,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 new Model.SelfClientTokens
                 {
                     ClientId = "sc-id",
-                    Domain = "zoho.com",
                     AccessToken = "stale-token",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(-5).ToUnixTimeMilliseconds(),
                 }
@@ -1096,7 +1120,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 new Model.SelfClientTokens
                 {
                     ClientId = "old-sc-id",
-                    Domain = "zoho.com",
                     AccessToken = "old-cached",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                 }
@@ -1138,7 +1161,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 new Model.SelfClientTokens
                 {
                     ClientId = "sc-id",
-                    Domain = DefaultDomain,
                     AccessToken = "cached-but-rejected",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                 }
@@ -1167,7 +1189,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 new Model.SelfClientTokens
                 {
                     ClientId = "sc-id",
-                    Domain = DefaultDomain,
                     AccessToken = "cached-but-rejected",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                 }
@@ -1211,7 +1232,6 @@ namespace PasswordManagerAccess.Test.ZohoVault
                 new Model.SelfClientTokens
                 {
                     ClientId = "sc-id",
-                    Domain = DefaultDomain,
                     AccessToken = "cached-token",
                     AccessTokenExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30).ToUnixTimeMilliseconds(),
                 }
@@ -1261,6 +1281,10 @@ namespace PasswordManagerAccess.Test.ZohoVault
 
             public Passcode ProvideGoogleAuthPasscode() => Passcode.Cancel;
         }
+
+        // The cookies bag the auth-flow methods now expect on entry. The real LogIn populates
+        // it from the login page; tests bypass that and seed the iamcsr cookie directly.
+        private static Dictionary<string, string> MakeCsrCookies() => new() { [CsrCookieName] = CsrCookieValue };
 
         private static MemoryStorage GetStorage()
         {

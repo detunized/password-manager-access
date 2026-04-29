@@ -156,81 +156,56 @@ namespace PasswordManagerAccess.ZohoVault
         internal static Session LogIn(Credentials credentials, IUi ui, ISecureStorage storage, IRestTransport transport)
         {
             var rest = new RestClient(transport, defaultHeaders: Headers);
-
-            // The lookup follows U400 redirects if we start from the wrong region, but the right
-            // starting region saves a round trip and one extra CAPTCHA prompt.
             var domain = DomainOf(credentials.Region);
 
-            // This token is needed to access other pages of the login flow. It's sent via headers,
-            // cookies and in the request data.
-            var token = RequestToken(domain, rest);
-
-            // Each user is associated with a specific region. We get this in a form of a sign-in URL.
-            var userInfo = RequestUserInfo(credentials.Username, token, domain, ui, rest);
-
-            bool needLogin;
-            if (TryDeserializeJson<HttpCookies>(storage.LoadString(Cookies), out var cookies))
+            // Cache hit: skip the lookup endpoint entirely. The lookup is unauthenticated and the
+            // server demands a CAPTCHA on every fresh visit; cached cookies already authenticate
+            // us against the vault API, so we validate them with AuthInfo directly.
+            if (TryDeserializeJson<HttpCookies>(storage.LoadString(Cookies), out var cachedCookies))
             {
-                // We have the cookies from the previous session. We can try to use them to skip the login.
-                needLogin = false;
-
-                // The CSR token is stored in the cookies.
-                cookies["iamcsr"] = token;
-            }
-            else
-            {
-                needLogin = true;
-            }
-
-            // Normally we allow two attempts. The first one to "test" the old cookies and the second one to log in and perform the download.
-            // In case we don't have any cookies stored, we only allow one attempt to log in and perform the download.
-            var maxAttempts = needLogin ? 1 : 2;
-
-            for (var attempt = 0; attempt < maxAttempts; attempt++)
-            {
-                if (needLogin)
-                {
-                    // Perform the login dance that possibly involves the MFA steps. The cookies are later used by the subsequent requests.
-                    cookies = LogIn(userInfo, credentials.Password, token, ui, storage, rest);
-
-                    // Save the cookies for the next time
-                    SaveCookies(cookies, storage);
-                }
-
                 try
                 {
-                    // Test if the session is valid and get auth info in the process
-                    var authInfo = RequestAuthInfo(cookies, accessToken: null, userInfo.Domain, rest);
-
-                    // Derive and verify the vault key. It's stored in the session object for later use.
-                    var vaultKey = DeriveAndVerifyVaultKey(credentials.Passphrase, authInfo);
-
-                    // If we get here, the session is valid
-                    return new Session(cookies, userInfo.Domain, rest, transport, vaultKey);
+                    return OpenSession(cachedCookies, credentials.Passphrase, domain, rest, transport);
                 }
                 catch (InvalidTicketException)
                 {
-                    // If the cookies have expired, we need to do a full login
                     EraseCookies(storage);
-                    needLogin = true;
                 }
             }
 
-            throw new InternalErrorException("Logical error");
+            // Full login. Cookies accumulate across the flow (loginPage -> lookup -> password ->
+            // totp -> trust), mirroring how a browser tab carries state forward and keeping the
+            // server's anti-bot path satisfied.
+            var (token, cookies) = RequestToken(domain, rest);
+            var userInfo = RequestUserInfo(credentials.Username, token, domain, cookies, ui, rest);
+            LogIn(userInfo, credentials.Password, token, cookies, ui, storage, rest);
+            SaveCookies(cookies, storage);
+
+            try
+            {
+                return OpenSession(cookies, credentials.Passphrase, userInfo.Domain, rest, transport);
+            }
+            catch (InvalidTicketException e)
+            {
+                EraseCookies(storage);
+                throw new InternalErrorException("Server rejected the freshly issued login session", e);
+            }
+        }
+
+        // Validates the cookie session against the vault API, derives the vault key, and wraps
+        // it all up in a Session. Throws InvalidTicketException if the server rejects the session.
+        internal static Session OpenSession(HttpCookies cookies, string passphrase, string domain, RestClient rest, IRestTransport transport)
+        {
+            var authInfo = RequestAuthInfo(cookies, accessToken: null, domain, rest);
+            var vaultKey = DeriveAndVerifyVaultKey(passphrase, authInfo);
+            return new Session(cookies, domain, rest, transport, vaultKey);
         }
 
         internal static Session LogIn(OAuthCredentials credentials, IUi ui, ISecureStorage storage, IRestTransport transport)
         {
             var rest = new RestClient(transport, defaultHeaders: Headers);
             var domain = DomainOf(credentials.Region);
-
-            // Region change invalidates stored tokens.
             var stored = LoadOAuthTokens(storage);
-            if (stored != null && stored.Domain != domain)
-            {
-                EraseOAuthTokens(storage);
-                stored = null;
-            }
 
             // 1. Try the cached access token. On rejection drop it but keep the refresh token.
             var cached = TryGetCachedAccessToken(stored);
@@ -332,17 +307,30 @@ namespace PasswordManagerAccess.ZohoVault
             return uri.Host.Substring(hostPrefix.Length);
         }
 
-        internal static string RequestToken(string domain, RestClient rest)
+        // Visits the login page and returns the iamcsr CSRF token plus the full cookie set the
+        // server handed back (iamcsr, zalb_*, stk, ...). Subsequent auth calls pass the same dict
+        // so cookies accumulate the way they would in a browser tab.
+        internal static (string token, HttpCookies cookies) RequestToken(string domain, RestClient rest)
         {
             var loginPage = rest.Get(LoginPageUrl(domain));
             if (!loginPage.IsSuccessful)
                 throw MakeErrorOnFailedRequest(loginPage);
 
-            var token = loginPage.Cookies.GetOrDefault("iamcsr", "");
-            if (token.IsNullOrEmpty())
+            var cookies = loginPage.Cookies != null ? new HttpCookies(loginPage.Cookies) : new HttpCookies();
+            if (!cookies.TryGetValue("iamcsr", out var token) || token.IsNullOrEmpty())
                 throw MakeInvalidResponseError("'iamcsr' cookie is not set by the server");
 
-            return token;
+            return (token, cookies);
+        }
+
+        // Layers `from` over `into`, mutating `into` in place. Used after each auth-flow request
+        // to fold any newly issued cookies back into the running session bag.
+        private static void MergeCookies(HttpCookies into, IReadOnlyDictionary<string, string> from)
+        {
+            if (from == null)
+                return;
+            foreach (var (k, v) in from)
+                into[k] = v;
         }
 
         internal class UserInfo
@@ -359,11 +347,12 @@ namespace PasswordManagerAccess.ZohoVault
             }
         }
 
-        internal static UserInfo RequestUserInfo(string username, string token, string domain, IUi ui, RestClient rest)
+        internal static UserInfo RequestUserInfo(string username, string token, string domain, HttpCookies cookies, IUi ui, RestClient rest)
         {
             var response = WithCaptchaRetry<R.Lookup>(
                 token,
                 domain,
+                cookies,
                 ui,
                 rest,
                 captcha =>
@@ -383,11 +372,13 @@ namespace PasswordManagerAccess.ZohoVault
                     return rest.PostForm<R.Lookup>(
                         LookupUrl(domain, username),
                         parameters,
-                        headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" },
-                        cookies: new HttpCookies { ["iamcsr"] = token }
+                        headers: AuthFlowHeaders(domain, token),
+                        cookies: cookies
                     );
                 }
             );
+
+            MergeCookies(cookies, response.Cookies);
 
             var status = response.Data;
             if (status.StatusCode / 100 == 2)
@@ -408,7 +399,7 @@ namespace PasswordManagerAccess.ZohoVault
                     if (redirect == null)
                         throw MakeInvalidResponseError("redirect info not found");
 
-                    return RequestUserInfo(username, token, UrlToDomain(redirect.RedirectUrl), ui, rest);
+                    return RequestUserInfo(username, token, UrlToDomain(redirect.RedirectUrl), cookies, ui, rest);
 
                 // User doesn't exist
                 case "U401":
@@ -418,20 +409,26 @@ namespace PasswordManagerAccess.ZohoVault
             throw MakeInvalidResponseError(status);
         }
 
-        internal static HttpCookies LogIn(UserInfo userInfo, string password, string token, IUi ui, ISecureStorage storage, RestClient rest)
+        internal static void LogIn(
+            UserInfo userInfo,
+            string password,
+            string token,
+            HttpCookies cookies,
+            IUi ui,
+            ISecureStorage storage,
+            RestClient rest
+        )
         {
-            var cookies = new HttpCookies { ["iamcsr"] = token };
-
-            // Check if we have a "remember me" token saved from one of the previous sessions
+            // Layer the saved "remember me" device-trust cookie onto the running session, if any.
             var (rememberMeKey, rememberMeValue) = LoadRememberMeToken(storage);
-            var haveRememberMe = !rememberMeKey.IsNullOrEmpty() && !rememberMeValue.IsNullOrEmpty();
-            if (haveRememberMe)
+            if (!rememberMeKey.IsNullOrEmpty() && !rememberMeValue.IsNullOrEmpty())
                 cookies[rememberMeKey] = rememberMeValue;
 
             // The password endpoint expects captcha/cdigest as URL query params, not in the body.
             var response = WithCaptchaRetry<R.LogIn>(
                 token,
                 userInfo.Domain,
+                cookies,
                 ui,
                 rest,
                 captcha =>
@@ -443,22 +440,25 @@ namespace PasswordManagerAccess.ZohoVault
                     return rest.PostJson<R.LogIn>(
                         url,
                         parameters: new PostParameters { ["passwordauth"] = new Dictionary<string, string> { ["password"] = password } },
-                        headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}" },
+                        headers: AuthFlowHeaders(userInfo.Domain, token),
                         cookies: cookies
                     );
                 }
             );
 
+            MergeCookies(cookies, response.Cookies);
+
             var status = response.Data;
             if (status.StatusCode / 100 == 2)
             {
-                // Successfully logged in
                 if (SuccessErrorCodes.Contains(status.Code))
-                    return response.Cookies;
+                    return;
 
-                // MFA required
                 if (status.Code == "MFA302")
-                    return LogInMfa(userInfo, status.Result, token, ui, storage, rest);
+                {
+                    LogInMfa(userInfo, status.Result, token, cookies, ui, storage, rest);
+                    return;
+                }
 
                 throw MakeInvalidResponseError(status);
             }
@@ -470,10 +470,11 @@ namespace PasswordManagerAccess.ZohoVault
             throw MakeInvalidResponseError(status);
         }
 
-        internal static HttpCookies LogInMfa(
+        internal static void LogInMfa(
             UserInfo userInfo,
             R.LogInResult logInResult,
             string token,
+            HttpCookies cookies,
             IUi ui,
             ISecureStorage storage,
             RestClient rest
@@ -495,7 +496,7 @@ namespace PasswordManagerAccess.ZohoVault
             {
                 code = ui.ProvideGoogleAuthPasscode();
                 CheckCancel(code);
-                SubmitTotp(userInfo, code, token, logInResult.MfaToken, rest);
+                SubmitTotp(userInfo, code, token, logInResult.MfaToken, cookies, rest);
             }
             else if (methods.Contains("yubikey"))
             {
@@ -508,24 +509,24 @@ namespace PasswordManagerAccess.ZohoVault
             }
 
             // Has to be done regardless of the "remember me" setting
-            var cookies = MarkDeviceTrusted(userInfo, code.RememberMe, token, logInResult.MfaToken, rest);
+            MarkDeviceTrusted(userInfo, code.RememberMe, token, logInResult.MfaToken, cookies, rest);
 
             if (code.RememberMe)
                 FindAndSaveRememberMeToken(cookies, storage);
             else
                 EraseRememberMeToken(storage);
-
-            return cookies;
         }
 
-        internal static void SubmitTotp(UserInfo userInfo, Passcode passcode, string token, string mfaToken, RestClient rest)
+        internal static void SubmitTotp(UserInfo userInfo, Passcode passcode, string token, string mfaToken, HttpCookies cookies, RestClient rest)
         {
             var response = rest.PostJson<R.Totp>(
                 TotpUrl(userInfo, Os.UnixMilliseconds()),
                 parameters: new PostParameters { ["totpsecauth"] = new Dictionary<string, string> { ["code"] = passcode.Code } },
-                headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}", ["Z-Authorization"] = $"Zoho-ticket {mfaToken}" },
-                cookies: new HttpCookies { ["iamcsr"] = token }
+                headers: AuthFlowHeaders(userInfo.Domain, token, mfaToken),
+                cookies: cookies
             );
+
+            MergeCookies(cookies, response.Cookies);
 
             if (!response.IsSuccessful)
                 throw MakeErrorOnFailedRequest(response);
@@ -543,21 +544,23 @@ namespace PasswordManagerAccess.ZohoVault
             throw MakeInvalidResponseError(status);
         }
 
-        internal static HttpCookies MarkDeviceTrusted(UserInfo userInfo, bool trust, string token, string mfaToken, RestClient rest)
+        internal static void MarkDeviceTrusted(UserInfo userInfo, bool trust, string token, string mfaToken, HttpCookies cookies, RestClient rest)
         {
             var response = rest.PostJson<R.TrustMfa>(
                 TrustUrl(userInfo),
                 new PostParameters { ["trustmfa"] = new Dictionary<string, object> { ["trust"] = trust } },
-                headers: new HttpHeaders { ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}", ["Z-Authorization"] = $"Zoho-ticket {mfaToken}" },
-                cookies: new HttpCookies { ["iamcsr"] = token }
+                headers: AuthFlowHeaders(userInfo.Domain, token, mfaToken),
+                cookies: cookies
             );
+
+            MergeCookies(cookies, response.Cookies);
 
             if (!response.IsSuccessful)
                 throw MakeErrorOnFailedRequest(response);
 
             var status = response.Data;
             if (status.StatusCode / 100 == 2 && SuccessErrorCodes.Contains(status.Code))
-                return response.Cookies;
+                return;
 
             throw MakeInvalidResponseError(status);
         }
@@ -569,10 +572,13 @@ namespace PasswordManagerAccess.ZohoVault
         // Runs `request` until the server stops returning IN107/IN108. On a CAPTCHA error the
         // helper fetches the image, asks the UI, and re-invokes `request` with a non-null
         // CaptchaInput so the caller can splice it where its endpoint expects. Returns the first
-        // non-CAPTCHA response; caller still owns success and other-error handling.
+        // non-CAPTCHA response; caller still owns success and other-error handling. The shared
+        // `cookies` bag accumulates cookies from the captcha image GET so the next retry sends
+        // them, mirroring browser behavior.
         internal static RestResponse<string, T> WithCaptchaRetry<T>(
             string token,
             string domain,
+            HttpCookies cookies,
             IUi ui,
             RestClient rest,
             Func<CaptchaInput, RestResponse<string, T>> request
@@ -596,7 +602,7 @@ namespace PasswordManagerAccess.ZohoVault
                 if (error.Code is not ("IN107" or "IN108"))
                     return response;
 
-                captcha = SolveCaptcha(status, previousCdigest, token, domain, ui, attempt, rest);
+                captcha = SolveCaptcha(status, previousCdigest, token, domain, cookies, ui, attempt, rest);
                 previousCdigest = captcha.Cdigest;
             }
         }
@@ -609,6 +615,7 @@ namespace PasswordManagerAccess.ZohoVault
             string previousCdigest,
             string token,
             string domain,
+            HttpCookies cookies,
             IUi ui,
             int attempt,
             RestClient rest
@@ -618,7 +625,7 @@ namespace PasswordManagerAccess.ZohoVault
             if (cdigest.IsNullOrEmpty())
                 throw MakeInvalidResponseError("CAPTCHA was requested but 'cdigest' is missing");
 
-            var image = RequestCaptcha(domain, cdigest, token, rest);
+            var image = RequestCaptcha(domain, cdigest, token, cookies, rest);
             var result = ui.SolveCaptcha(image, attempt, CancellationToken.None);
             if (result.TryPickT1(out var canceled, out var solution))
                 throw new CanceledMultiFactorException($"CAPTCHA solving was canceled: {canceled.Reason}");
@@ -628,9 +635,11 @@ namespace PasswordManagerAccess.ZohoVault
             return new CaptchaInput(solution.Answer, cdigest);
         }
 
-        internal static byte[] RequestCaptcha(string domain, string cdigest, string token, RestClient rest)
+        internal static byte[] RequestCaptcha(string domain, string cdigest, string token, HttpCookies cookies, RestClient rest)
         {
-            var response = rest.Get<R.Captcha>(CaptchaUrl(domain, cdigest), cookies: new HttpCookies { ["iamcsr"] = token });
+            var response = rest.Get<R.Captcha>(CaptchaUrl(domain, cdigest), cookies: cookies);
+
+            MergeCookies(cookies, response.Cookies);
 
             if (!response.IsSuccessful)
                 throw MakeErrorOnFailedRequest(response);
@@ -815,6 +824,25 @@ namespace PasswordManagerAccess.ZohoVault
 
         private static HttpHeaders AuthHeader(string accessToken) => new() { ["Authorization"] = $"Zoho-oauthtoken {accessToken}" };
 
+        // Headers that mimic a same-origin XHR from the signin page. Browsers always send these on
+        // the auth-flow endpoints and Zoho's anti-bot path appears to gate CAPTCHA presentation on
+        // their absence. The mfaToken is only set on the post-password (TOTP, trust) calls.
+        private static HttpHeaders AuthFlowHeaders(string domain, string token, string mfaToken = null)
+        {
+            var headers = new HttpHeaders
+            {
+                ["X-ZCSRF-TOKEN"] = $"iamcsrcoo={token}",
+                ["Origin"] = $"https://accounts.{domain}",
+                ["Referer"] = $"https://accounts.{domain}/signin?servicename={ServiceName}",
+                ["Sec-Fetch-Dest"] = "empty",
+                ["Sec-Fetch-Mode"] = "cors",
+                ["Sec-Fetch-Site"] = "same-origin",
+            };
+            if (mfaToken != null)
+                headers["Z-Authorization"] = $"Zoho-ticket {mfaToken}";
+            return headers;
+        }
+
         internal static R.StatusError GetError(R.Status status)
         {
             if (status.Errors == null || status.Errors.Length == 0)
@@ -898,7 +926,6 @@ namespace PasswordManagerAccess.ZohoVault
             var tokens = RunDeviceFlow(deviceCode, domain, rest, ui);
             var forStoring = new Model.OAuthTokens
             {
-                Domain = domain,
                 AccessToken = tokens.AccessToken,
                 AccessTokenExpiresAt = Os.UnixMilliseconds() + tokens.ExpiresInSec * 1000L,
                 RefreshToken = tokens.RefreshToken,
@@ -1086,8 +1113,8 @@ namespace PasswordManagerAccess.ZohoVault
         {
             var stored = LoadSelfClientTokens(storage);
 
-            // A different Self Client (or a different region) invalidates the cache.
-            if (stored != null && (stored.ClientId != credentials.ClientId || stored.Domain != domain))
+            // A different Self Client invalidates the cache.
+            if (stored != null && stored.ClientId != credentials.ClientId)
             {
                 EraseSelfClientTokens(storage);
                 stored = null;
@@ -1100,7 +1127,6 @@ namespace PasswordManagerAccess.ZohoVault
             var fresh = new Model.SelfClientTokens
             {
                 ClientId = credentials.ClientId,
-                Domain = domain,
                 AccessToken = token.AccessToken,
                 AccessTokenExpiresAt = Os.UnixMilliseconds() + token.ExpiresInSec * 1000L,
             };
@@ -1264,12 +1290,24 @@ namespace PasswordManagerAccess.ZohoVault
 
         private static string LogoutUrl(string domain) => $"https://accounts.{domain}/logout?servicename=ZohoVault";
 
-        private const string UserAgent = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/51.0.2704.103 Safari/537.36";
+        // Modern Chrome on macOS. Zoho's anti-bot heuristics treat outdated UAs (and a missing UA)
+        // more aggressively, so keeping this current matters.
+        private const string UserAgent =
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36";
 
         private static readonly string[] SuccessErrorCodes = { "SI200", "SI300", "SI301", "SI302", "SI303", "SI304" };
 
-        // Important! Most of the requests fail without a valid User-Agent header
-        private static readonly Dictionary<string, string> Headers = new() { { "User-Agent", UserAgent } };
+        // Browser-like defaults sent on every request. Zoho's anti-bot path is tuned for Chrome,
+        // so the more we look like Chrome, the less likely a CAPTCHA is presented on the lookup.
+        private static readonly Dictionary<string, string> Headers =
+            new()
+            {
+                ["User-Agent"] = UserAgent,
+                ["Accept-Language"] = "en-US,en;q=0.9",
+                ["sec-ch-ua"] = "\"Google Chrome\";v=\"147\", \"Not.A/Brand\";v=\"8\", \"Chromium\";v=\"147\"",
+                ["sec-ch-ua-mobile"] = "?0",
+                ["sec-ch-ua-platform"] = "\"macOS\"",
+            };
 
         private static readonly Regex RememberMeCookieNamePattern = new(@"^IAM.*TFATICKET_\d+$");
 
