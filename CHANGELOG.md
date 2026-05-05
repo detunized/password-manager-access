@@ -1,5 +1,8 @@
 # Changelog
 
+## 33.4.1
+  - 1Password: fixed sporadic login failure caused by odd-length hex in derived SRP X
+
 ## 33.4.0
   - ZohoVault: username/password login now mimics a real browser more closely, so CAPTCHA is rarely
     prompted
