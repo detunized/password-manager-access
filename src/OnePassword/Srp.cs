@@ -42,7 +42,7 @@ internal static class Srp
         var sharedB = await ExchangeAForB(sharedA, rest, cancellationToken).ConfigureAwait(false);
         ValidateB(sharedB);
 
-        var sessionKey = ComputeKey(secretA, sharedA, sharedB, credentials.SrpX.DecodeHex());
+        var sessionKey = ComputeKey(secretA, sharedA, sharedB, credentials.SrpX!);
         await VerifyKey(sessionKey, credentials.Username, keyUuid, srpInfo.Salt, sharedA, sharedB, rest, cancellationToken).ConfigureAwait(false);
 
         return sessionKey;
@@ -68,7 +68,7 @@ internal static class Srp
     {
         var response = await rest.PostJsonAsync<Model.AForB>(
                 "v2/auth",
-                new Dictionary<string, object> { ["userA"] = sharedA.ToHex() },
+                new Dictionary<string, object> { ["userA"] = ToServerHex(sharedA) },
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -92,8 +92,27 @@ internal static class Srp
         var o = secretA + abSha256.ToBigInt() * x;
         var c = sharedB - SirpG.ModExp(x, SirpN) * gModN.ToBigInt();
         var u = c.ModExp(o, SirpN);
-        var key = Crypto.Sha256(u.ToHex());
+        var key = Crypto.Sha256(ToServerHex(u));
         return key;
+    }
+
+    // BigInteger to hex in the exact format 1Password's server expects: lowercase
+    // toString(16) with all leading zero nibbles stripped. The output may be odd-length;
+    // that is intentional. Both `userA` (sent over the wire) and `u` (the SRP shared
+    // secret SHA-256'd to produce the session key) use this encoding, and changing it
+    // would break wire compatibility or session-key agreement with the server.
+    //
+    // Mirrors the official 1Password JS client (webapi bundle):
+    //   q = e => e.toString(16).replace(/^(0x)?0*/, "")
+    internal static string ToServerHex(BigInteger i)
+    {
+        if (i > 0)
+            return i.ToString("x").TrimStart('0');
+
+        if (i < 0)
+            return "-" + ToServerHex(-i);
+
+        return "0";
     }
 
     internal static byte[] ModBytes(BigInteger dividend, BigInteger divisor)
@@ -193,7 +212,7 @@ internal static class Srp
     }
 
     // Derives SRP X from password and account key (used for desktop login where SrpX is not pre-computed)
-    internal static BigInteger ComputeX(Credentials credentials, SrpInfo srpInfo)
+    internal static byte[] ComputeX(Credentials credentials, SrpInfo srpInfo)
     {
         var method = srpInfo.SrpMethod;
         var iterations = srpInfo.Iterations;
@@ -207,9 +226,7 @@ internal static class Srp
 
         var k1 = Util.Hkdf(method: method, ikm: srpInfo.Salt, salt: credentials.Username.ToLowerInvariant().ToBytes());
         var k2 = Util.Pbes2(method: srpInfo.KeyMethod, password: credentials.Password, salt: k1, iterations: iterations);
-        var x = credentials.ParsedAccountKey.CombineWith(k2);
-
-        return x.ToBigInt();
+        return credentials.ParsedAccountKey.CombineWith(k2);
     }
 
     //

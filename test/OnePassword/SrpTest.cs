@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System.Numerics;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.OnePassword;
 using Xunit;
@@ -9,6 +10,27 @@ namespace PasswordManagerAccess.Test.OnePassword;
 
 public class SrpTest
 {
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("1", 1)]
+    [InlineData("d", 0xD)]
+    [InlineData("de", 0xDE)]
+    [InlineData("dea", 0xDEA)]
+    [InlineData("dead", 0xDEAD)]
+    [InlineData("80", 0x80)]
+    [InlineData("ff", 0xFF)]
+    [InlineData("-1", -1)]
+    [InlineData("-d", -0xD)]
+    [InlineData("-de", -0xDE)]
+    [InlineData("-dea", -0xDEA)]
+    [InlineData("-dead", -0xDEAD)]
+    [InlineData("-80", -0x80)]
+    [InlineData("-ff", -0xFF)]
+    public void ToServerHex_returns_hex_string(string hex, int number)
+    {
+        Assert.Equal(hex, Srp.ToServerHex(new BigInteger(number)));
+    }
+
     [Fact]
     public void ComputeKey_returns_key()
     {
@@ -53,6 +75,6 @@ public class SrpTest
         var x = Srp.ComputeX(TestData.Credentials, TestData.SrpInfo);
 
         // Assert
-        Assert.Equal(expected, x.ToString());
+        Assert.Equal(expected, x.ToBigInt().ToString());
     }
 }

@@ -230,7 +230,7 @@ namespace PasswordManagerAccess.OnePassword
                 AccountKey = Validate(parsed.AccountKey, "account key"),
                 Domain = Validate(parsed.Domain, "domain"),
                 DeviceUuid = Validate(parsed.DeviceUuid, "device UUID"),
-                SrpX = Validate(parsed.SrpX, "SRP X value"),
+                SrpX = Validate(parsed.SrpX, "SRP X value").DecodeHex(),
                 Key = new AesKey(MasterKeyId, Validate(parsed.MasterUnlockKey!.Key, "MUK").Decode64Loose()),
             };
 
@@ -337,8 +337,8 @@ namespace PasswordManagerAccess.OnePassword
             var sessionRest = MakeRestClient(rest, sessionId: sessionId);
 
             // Step 2: Compute SrpX if not already present (service accounts have it in the token)
-            if (credentials.SrpX.IsNullOrEmpty())
-                credentials.SrpX = Srp.ComputeX(credentials, srpInfo).ToHex();
+            if (credentials.SrpX is null or { Length: 0 })
+                credentials.SrpX = Srp.ComputeX(credentials, srpInfo);
 
             // Step 3: Perform SRP exchange and verify key
             var sessionKey = await Srp.PerformAndVerify(

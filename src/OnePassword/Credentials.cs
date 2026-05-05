@@ -17,8 +17,7 @@ public record Credentials
     // Internal
     //
 
-    // TODO: Convert to bytes
-    internal string? SrpX { get; set; }
+    internal byte[]? SrpX { get; set; }
     internal AesKey? Key { get; set; }
 
     internal AccountKey ParsedAccountKey => _parsedAccountKey ??= OnePassword.AccountKey.Parse(AccountKey);

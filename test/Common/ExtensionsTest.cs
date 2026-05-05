@@ -657,27 +657,6 @@ namespace PasswordManagerAccess.Test.Common
         //
 
         [Theory]
-        [InlineData("0", 0)]
-        [InlineData("1", 1)]
-        [InlineData("d", 0xD)]
-        [InlineData("de", 0xDE)]
-        [InlineData("dea", 0xDEA)]
-        [InlineData("dead", 0xDEAD)]
-        [InlineData("80", 0x80)]
-        [InlineData("ff", 0xFF)]
-        [InlineData("-1", -1)]
-        [InlineData("-d", -0xD)]
-        [InlineData("-de", -0xDE)]
-        [InlineData("-dea", -0xDEA)]
-        [InlineData("-dead", -0xDEAD)]
-        [InlineData("-80", -0x80)]
-        [InlineData("-ff", -0xFF)]
-        public void BigInteger_ToHex_returns_hex_string(string hex, int number)
-        {
-            Assert.Equal(hex, new BigInteger(number).ToHex());
-        }
-
-        [Theory]
         [InlineData(3, -3, 3, 10)]
         [InlineData(36, -4, 3, 100)]
         [InlineData(936, -4, 3, 1000)]

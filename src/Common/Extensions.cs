@@ -489,21 +489,8 @@ namespace PasswordManagerAccess.Common
         // BigInteger
         //
 
-        public static string ToHex(this BigInteger i)
-        {
-            // Strip out leading zeros to mimic 1Password behavior.
-            if (i > 0)
-                return i.ToString("x").TrimStart('0');
-
-            if (i < 0)
-                return "-" + (-i).ToHex();
-
-            return "0";
-        }
-
-        // Calculates (b ^ e) % m in a way that is compatible with 1Password.
-        // Specifically the result is never negative. .NET BigInteger.ModPow returns
-        // negative mod when b is negative.
+        // Calculates (b ^ e) % m so that the result is never negative.
+        // .NET BigInteger.ModPow returns a negative mod when b is negative.
         public static BigInteger ModExp(this BigInteger b, BigInteger e, BigInteger m)
         {
             var r = BigInteger.ModPow(b, e, m);
