@@ -106,13 +106,13 @@ namespace PasswordManagerAccess.LastPass
             var rest = new RestClient(transport, "https://lastpass.com", logger: logger, useSystemJson: true);
             var extraParameters = new Dictionary<string, object>();
 
-            // 0. Check if we need to do SSO login
+            // 1. Check if we need to do SSO login
             var loginInfo = await GetLoginInfo(username, rest, cancellationToken).ConfigureAwait(false);
             if (loginInfo.LoginType != Model.LoginType.Regular)
-                (password, extraParameters) = await PerformSsoLogin(username, loginInfo, clientInfo, ui, rest, cancellationToken)
+                (username, password, extraParameters) = await PerformSsoLogin(username, loginInfo, ui, rest, cancellationToken)
                     .ConfigureAwait(false);
 
-            // 1. First we need to request PBKDF2 key iteration count.
+            // 2. First we need to request PBKDF2 key iteration count.
             //
             // We no longer request the iteration count from the server in a separate request because it
             // started to fail in weird ways. It seems there's a special combination or the UA and cookies
@@ -133,7 +133,7 @@ namespace PasswordManagerAccess.LastPass
                 var key = Util.DeriveKey(username, password, keyIterationCount);
                 var keyHash = Util.DeriveKeyHash(username, password, keyIterationCount).ToHex();
 
-                // 2. Knowing the iterations count we can hash the password and log in.
+                // 3. Knowing the iterations count we can hash the password and log in.
                 //    On the first attempt simply with the username and password.
                 var response = await PerformSingleLoginRequest(
                         username,
@@ -155,7 +155,7 @@ namespace PasswordManagerAccess.LastPass
                     // Set the key
                     return (new LoginState(session, clientInfo.Platform, key), rest);
 
-                // 3. It's possible we're being redirected to another region.
+                // 4. It's possible we're being redirected to another region.
                 var server = GetOptionalErrorAttribute(response, "server");
                 if (!server.IsNullOrEmpty())
                 {
@@ -169,7 +169,7 @@ namespace PasswordManagerAccess.LastPass
                     continue;
                 }
 
-                // 4. It's possible for the request above to come back with the correct iteration count.
+                // 5. It's possible for the request above to come back with the correct iteration count.
                 //    In this case we have to parse and repeat.
                 var correctIterationCount = GetOptionalErrorAttribute(response, "iterations");
                 if (!correctIterationCount.IsNullOrEmpty())
@@ -186,7 +186,7 @@ namespace PasswordManagerAccess.LastPass
                     continue;
                 }
 
-                // 5. The simple login failed. This is usually due to some error, invalid credentials or
+                // 6. The simple login failed. This is usually due to some error, invalid credentials or
                 //    a multifactor authentication being enabled.
                 var cause = GetOptionalErrorAttribute(response, "cause");
                 if (cause == null)
@@ -195,7 +195,7 @@ namespace PasswordManagerAccess.LastPass
                 var enabledMfaMethods = ParseAvailableMfaMethods(response);
                 OneOf<Session, MfaMethod> mfaLoginResult;
 
-                // 6.1. One-time-password is required
+                // 7.1. One-time-password is required
                 if (KnownOtpMethods.TryGetValue(cause, out var otpMethod))
                 {
                     mfaLoginResult = await LoginWithOtp(
@@ -213,7 +213,7 @@ namespace PasswordManagerAccess.LastPass
 
                     cancellationToken.ThrowIfCancellationRequested();
                 }
-                // 6.2. Some out-of-bound authentication is enabled. This might or might not require
+                // 7.2. Some out-of-bound authentication is enabled. This might or might not require
                 //      additional input from the user depending on the method.
                 else if (cause == "outofbandrequired")
                 {

@@ -68,9 +68,6 @@ namespace PasswordManagerAccess.LastPass
             [JsonPropertyName("token_endpoint")]
             public string TokenEndpoint { get; set; }
 
-            [JsonPropertyName("userinfo_endpoint")]
-            public string UserInfoEndpoint { get; set; }
-
             [JsonPropertyName("msgraph_host")]
             public string MsGraphHost { get; set; }
         }
@@ -88,24 +85,6 @@ namespace PasswordManagerAccess.LastPass
 
             [JsonPropertyName("id_token")]
             public string IdToken { get; set; }
-        }
-
-        public class TokenPayload
-        {
-            [JsonPropertyName("email")]
-            public string Email { get; set; }
-
-            [JsonPropertyName("preferred_username")]
-            public string PreferredUsername { get; set; }
-        }
-
-        public class UserInfo
-        {
-            [JsonPropertyName("name")]
-            public string Name { get; set; }
-
-            [JsonPropertyName("email")]
-            public string Email { get; set; }
         }
 
         public class AzureK1

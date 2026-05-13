@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
@@ -35,10 +34,9 @@ internal static partial class Client
         throw MakeError(ssoLoginInfo);
     }
 
-    internal static async Task<(string Password, Dictionary<string, object> ExtraParameters)> PerformSsoLogin(
+    internal static async Task<(string Username, string Password, Dictionary<string, object> ExtraParameters)> PerformSsoLogin(
         string username,
         Model.SsoLoginInfo ssoInfo,
-        ClientInfo clientInfo,
         IAsyncUi ui,
         RestClient rest,
         CancellationToken cancellationToken
@@ -94,24 +92,22 @@ internal static partial class Client
         // 7. Exchange the code for a session
         var token = await ExchangeCodeForToken(code, challenge, ssoInfo, oidcConfig, noBaseRest, cancellationToken).ConfigureAwait(false);
 
-        // 8. Get the SSO user info
-        var userInfo = await RequestSsoUserInfo(token, oidcConfig, noBaseRest, cancellationToken).ConfigureAwait(false);
-
-        // 9. Match the usernames
-        if (!AreUsernamesValid(username, userInfo, token.IdToken))
-            throw new InternalErrorException("Expected username in the JWT token and the SSO info to match the provided username");
-
-        // 10. Get K1 from Azure
+        // 8. Get K1 from Azure
         // TODO: Other providers implement it differently
         var k1 = await RequestK1FromAzure(token, oidcConfig, noBaseRest, cancellationToken).ConfigureAwait(false);
 
-        // 11. Get K2 from ALP server
+        // 9. Get K2 from ALP server
         var k2 = await RequestK2FromAlp(ssoInfo, token, noBaseRest, cancellationToken).ConfigureAwait(false);
 
-        // 12. Calculate the password and fragment ID
+        // 10. Calculate the password and fragment ID
         var (password, fragmentId) = CalculateSsoPasswordAndFragmentId(k1, k2.K2);
 
+        // For federated-migrated accounts LastPass returns the original vault email in OldEmail.
+        // Use it as the canonical account username for the LP login below.
+        var accountUsername = ssoInfo.OldEmail.IsNullOrEmpty() ? username : ssoInfo.OldEmail.ToLowerInvariant();
+
         return (
+            accountUsername,
             password,
             new Dictionary<string, object>
             {
@@ -237,41 +233,6 @@ internal static partial class Client
             throw new InternalErrorException($"Expected 'openid' scope, got '{token.Scope}'");
 
         return token;
-    }
-
-    internal static async Task<Model.UserInfo> RequestSsoUserInfo(
-        Model.TokenInfo token,
-        Model.OpenIdConnectConfig oidcConfig,
-        RestClient rest,
-        CancellationToken cancellationToken
-    )
-    {
-        var response = await rest.GetAsync<Model.UserInfo>(
-                oidcConfig.UserInfoEndpoint,
-                headers: new Dictionary<string, string> { ["Authorization"] = $"Bearer {token.AccessToken}" },
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-
-        if (response.IsSuccessful)
-            return response.Data;
-
-        throw MakeError(response);
-    }
-
-    internal static bool AreUsernamesValid(string username, Model.UserInfo userInfo, string idToken)
-    {
-        if (username != userInfo.Email.ToLowerInvariant())
-            return false;
-
-        // Poor man's JWT parse
-        var payload = idToken.Split('.')[1].Decode64Loose();
-        var payloadJson = JsonSerializer.Deserialize<Model.TokenPayload>(payload);
-
-        if (username != payloadJson.PreferredUsername.ToLowerInvariant())
-            return false;
-
-        return true;
     }
 
     internal static async Task<string> RequestK1FromAzure(
