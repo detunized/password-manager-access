@@ -1,5 +1,10 @@
 # Changelog
 
+## 33.4.2
+  - LastPass: federated SSO accounts now log in correctly when the LastPass vault email differs from
+    the SSO email; the client honors `OldEmail` from the login type response and no longer enforces
+    a strict equality check between the entered email and the JWT/userinfo email
+
 ## 33.4.1
   - 1Password: fixed sporadic login failure caused by odd-length hex in derived SRP X
 
