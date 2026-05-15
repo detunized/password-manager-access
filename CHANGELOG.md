@@ -1,5 +1,9 @@
 # Changelog
 
+## 33.4.3
+  - LastPass: added support for SSO tenants with PKCE disabled (implicit OIDC flow), which
+    previously caused the login to crash
+
 ## 33.4.2
   - LastPass: federated SSO accounts now log in correctly when the LastPass vault email differs from
     the SSO email; the client honors `OldEmail` from the login type response and no longer enforces
