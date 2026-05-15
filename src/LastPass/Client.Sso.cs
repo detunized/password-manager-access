@@ -84,22 +84,29 @@ internal static partial class Client
             canceled => throw new CanceledSsoLoginException("SSO login canceled by the user")
         );
 
-        // 6. Parse the redirect URL to get the code
-        var code = ExtractAndValidateCodeFromRedirectUrl(redirectedToUrl, challenge);
+        // 6. Parse the redirect URL and get the token
+        var token = ssoInfo.IsPkceEnabled
+            ? await ExchangeCodeForToken(
+                    ExtractAndValidateCodeFromRedirectUrl(redirectedToUrl, challenge),
+                    challenge,
+                    ssoInfo,
+                    oidcConfig,
+                    noBaseRest,
+                    cancellationToken
+                )
+                .ConfigureAwait(false)
+            : ExtractAndValidateTokenFromRedirectUrl(redirectedToUrl, challenge);
 
         // TODO: Everything below in only valid for Azure. For other providers we need to add the code and test it.
 
-        // 7. Exchange the code for a session
-        var token = await ExchangeCodeForToken(code, challenge, ssoInfo, oidcConfig, noBaseRest, cancellationToken).ConfigureAwait(false);
-
-        // 8. Get K1 from Azure
+        // 7. Get K1 from Azure
         // TODO: Other providers implement it differently
         var k1 = await RequestK1FromAzure(token, oidcConfig, noBaseRest, cancellationToken).ConfigureAwait(false);
 
-        // 9. Get K2 from ALP server
+        // 8. Get K2 from ALP server
         var k2 = await RequestK2FromAlp(ssoInfo, token, noBaseRest, cancellationToken).ConfigureAwait(false);
 
-        // 10. Calculate the password and fragment ID
+        // 9. Calculate the password and fragment ID
         var (password, fragmentId) = CalculateSsoPasswordAndFragmentId(k1, k2.K2);
 
         // For federated-migrated accounts LastPass returns the original vault email in OldEmail.
@@ -151,32 +158,32 @@ internal static partial class Client
 
     internal static string BuildSsoUrl(string username, Model.SsoLoginInfo ssoInfo, Model.OpenIdConnectConfig oidcConfig, SsoChallenge challenge)
     {
-        // TODO: It seems like PKCE is required. Is there a way to turn it off for testing?
-        var responseType = ssoInfo.IsPkceEnabled ? "code" : "id_token token";
-        var responseMode = ssoInfo.IsPkceEnabled ? "fragment" : null;
-
         var urlParams = new Dictionary<string, string>
         {
             ["client_id"] = ssoInfo.OpenIdConnectClientId,
             ["redirect_uri"] = RedirectUrl,
-            ["response_type"] = responseType,
+            ["response_type"] = ssoInfo.IsPkceEnabled ? "code" : "id_token token",
             ["scope"] = GetScopes(ssoInfo),
             ["state"] = challenge.State,
-            ["code_challenge"] = challenge.CodeChallenge,
-            ["code_challenge_method"] = "S256",
-            ["response_mode"] = responseMode,
             ["login_hint"] = username,
             ["nonce"] = challenge.Nonce,
         };
 
-        return oidcConfig.AuthorizationEndpoint + "?" + string.Join("&", urlParams.Select(kv => kv.Key + "=" + kv.Value.EncodeUri()));
+        if (ssoInfo.IsPkceEnabled)
+        {
+            urlParams["code_challenge"] = challenge.CodeChallenge;
+            urlParams["code_challenge_method"] = "S256";
+            urlParams["response_mode"] = "fragment";
+        }
+
+        return oidcConfig.AuthorizationEndpoint + "?" + string.Join("&", urlParams.Select(kv => kv.Key + "=" + kv.Value.EncodeUriData()));
     }
 
     internal static string GetScopes(Model.SsoLoginInfo ssoInfo)
     {
         return ssoInfo.OpenIdConnectProvider switch
         {
-            Model.OpenIdConnectProvider.Azure => "openid email profile user.readwrite",
+            Model.OpenIdConnectProvider.Azure => "openid email profile",
             Model.OpenIdConnectProvider.OktaWithoutAuthorizationServer => "openid email profile groups",
             Model.OpenIdConnectProvider.Google =>
                 "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.install https://www.googleapis.com/auth/drive.file",
@@ -199,6 +206,32 @@ internal static partial class Client
             throw new InternalErrorException("State mismatch");
 
         return code;
+    }
+
+    internal static Model.TokenInfo ExtractAndValidateTokenFromRedirectUrl(string redirectedToUrl, SsoChallenge challenge)
+    {
+        if (redirectedToUrl == null || !redirectedToUrl.StartsWith(RedirectUrl))
+            throw new InternalErrorException($"Expected a valid redirect URL, got '{redirectedToUrl}'");
+
+        var accessToken = Url.ExtractAndDecodeQueryParameter(redirectedToUrl, "access_token");
+        if (accessToken.IsNullOrEmpty())
+            throw new InternalErrorException("Expected a valid access token in the redirect URL");
+
+        var idToken = Url.ExtractAndDecodeQueryParameter(redirectedToUrl, "id_token");
+        if (idToken.IsNullOrEmpty())
+            throw new InternalErrorException("Expected a valid ID token in the redirect URL");
+
+        var state = Url.ExtractAndDecodeQueryParameter(redirectedToUrl, "state");
+        if (state != challenge.State)
+            throw new InternalErrorException("State mismatch");
+
+        return new Model.TokenInfo
+        {
+            TokenType = Url.ExtractAndDecodeQueryParameter(redirectedToUrl, "token_type"),
+            Scope = Url.ExtractAndDecodeQueryParameter(redirectedToUrl, "scope"),
+            AccessToken = accessToken,
+            IdToken = idToken,
+        };
     }
 
     internal static async Task<Model.TokenInfo> ExchangeCodeForToken(

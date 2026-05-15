@@ -109,8 +109,7 @@ namespace PasswordManagerAccess.LastPass
             // 1. Check if we need to do SSO login
             var loginInfo = await GetLoginInfo(username, rest, cancellationToken).ConfigureAwait(false);
             if (loginInfo.LoginType != Model.LoginType.Regular)
-                (username, password, extraParameters) = await PerformSsoLogin(username, loginInfo, ui, rest, cancellationToken)
-                    .ConfigureAwait(false);
+                (username, password, extraParameters) = await PerformSsoLogin(username, loginInfo, ui, rest, cancellationToken).ConfigureAwait(false);
 
             // 2. First we need to request PBKDF2 key iteration count.
             //
