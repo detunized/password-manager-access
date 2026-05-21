@@ -29,7 +29,7 @@ public class DuoV4Test
         };
 
         // Act
-        var devices = DuoV4.ParseDeviceData(data);
+        var devices = DuoV4.Legacy.ParseDeviceData(data);
 
         // Assert
         devices.ShouldBeEmpty();
@@ -42,7 +42,7 @@ public class DuoV4Test
         var data = new R.Data { Phones = null, Methods = [new R.Method { DeviceKey = "key", Factor = "Duo Push" }] };
 
         // Act
-        var devices = DuoV4.ParseDeviceData(data);
+        var devices = DuoV4.Legacy.ParseDeviceData(data);
 
         // Assert
         devices.ShouldBeEmpty();
@@ -55,7 +55,7 @@ public class DuoV4Test
         var data = new R.Data { Phones = null, Methods = null };
 
         // Act
-        var devices = DuoV4.ParseDeviceData(data);
+        var devices = DuoV4.Legacy.ParseDeviceData(data);
 
         // Assert
         devices.ShouldBeEmpty();
@@ -84,7 +84,7 @@ public class DuoV4Test
         };
 
         // Act
-        var devices = DuoV4.ParseDeviceData(data);
+        var devices = DuoV4.Legacy.ParseDeviceData(data);
 
         // Assert
         devices.Length.ShouldBe(1);
@@ -114,7 +114,7 @@ public class DuoV4Test
         };
 
         // Act
-        var devices = DuoV4.ParseDeviceData(data);
+        var devices = DuoV4.Legacy.ParseDeviceData(data);
 
         // Assert
         devices.Length.ShouldBe(1);
@@ -140,7 +140,7 @@ public class DuoV4Test
         };
 
         // Act
-        var devices = DuoV4.ParseDeviceData(data);
+        var devices = DuoV4.Legacy.ParseDeviceData(data);
 
         // Assert
         devices.Length.ShouldBe(1);
