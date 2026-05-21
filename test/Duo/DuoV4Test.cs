@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using PasswordManagerAccess.Common;
 using PasswordManagerAccess.Duo;
 using Shouldly;
 using Xunit;
@@ -10,6 +11,67 @@ namespace PasswordManagerAccess.Test.Duo;
 
 public class DuoV4Test
 {
+    [Fact]
+    public void ExtractKeys_returns_akey_and_authkey()
+    {
+        // Arrange
+        var html = Util.Parse(
+            """
+            <html>
+                <body>
+                    <div id="pwl-prompt-root" data-akey="sid" data-authkey="auth"></div>
+                </body>
+            </html>
+            """
+        );
+
+        // Act
+        var data = DuoV4.ExtractKeys(html);
+
+        // Assert
+        data.Akey.ShouldBe("sid");
+        data.Authkey.ShouldBe("auth");
+    }
+
+    [Fact]
+    public void ExtractKeys_throws_when_root_is_missing()
+    {
+        // Arrange
+        var html = Util.Parse("<html><body></body></html>");
+
+        // Act
+        var ex = Should.Throw<InternalErrorException>(() => DuoV4.ExtractKeys(html));
+
+        // Assert
+        ex.Message.ShouldBe("Duo: Duo HTML: pwl-prompt-root is not found");
+    }
+
+    [Fact]
+    public void ExtractKeys_throws_when_akey_is_missing()
+    {
+        // Arrange
+        var html = Util.Parse("""<div id="pwl-prompt-root" data-authkey="auth"></div>""");
+
+        // Act
+        var ex = Should.Throw<InternalErrorException>(() => DuoV4.ExtractKeys(html));
+
+        // Assert
+        ex.Message.ShouldBe("Duo: Duo HTML: data-akey is missing from pwl-prompt-root");
+    }
+
+    [Fact]
+    public void ExtractKeys_throws_when_authkey_is_missing()
+    {
+        // Arrange
+        var html = Util.Parse("""<div id="pwl-prompt-root" data-akey="sid"></div>""");
+
+        // Act
+        var ex = Should.Throw<InternalErrorException>(() => DuoV4.ExtractKeys(html));
+
+        // Assert
+        ex.Message.ShouldBe("Duo: Duo HTML: data-authkey is missing from pwl-prompt-root");
+    }
+
     [Fact]
     public void ParseDeviceData_returns_empty_when_methods_is_null()
     {

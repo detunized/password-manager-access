@@ -73,6 +73,30 @@ namespace PasswordManagerAccess.Duo
         }
 
         //
+        // Duo V4 prompt flow. The HTML only bootstraps the prompt root; device
+        // and factor state is fetched from /prompt/{sid}/... JSON endpoints.
+        //
+
+        internal record struct Keys(string Akey, string Authkey);
+
+        internal static Keys ExtractKeys(HtmlDocument html)
+        {
+            var root = html.DocumentNode.SelectSingleNode("//div[@id='pwl-prompt-root']");
+            if (root == null)
+                throw Util.MakeInvalidResponseError("Duo HTML: pwl-prompt-root is not found");
+
+            var aKey = root.GetAttributeValue("data-akey", "");
+            if (aKey.IsNullOrEmpty())
+                throw Util.MakeInvalidResponseError("Duo HTML: data-akey is missing from pwl-prompt-root");
+
+            var authKey = root.GetAttributeValue("data-authkey", "");
+            if (authKey.IsNullOrEmpty())
+                throw Util.MakeInvalidResponseError("Duo HTML: data-authkey is missing from pwl-prompt-root");
+
+            return new Keys(aKey, authKey);
+        }
+
+        //
         // Legacy form-based Duo V4 prompt flow. The old HTML contains a plugin_form and hidden
         // fields that bootstrap /frame/v4 requests. Newer Duo pages load that state from JSON
         // endpoints instead.
