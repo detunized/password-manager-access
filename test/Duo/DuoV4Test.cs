@@ -121,6 +121,42 @@ public class DuoV4Test
         devices[0].Factors.ShouldBe([DuoFactor.Push]);
     }
 
+    [Fact]
+    public async Task SubmitFactor_posts_prompt_factor_auth()
+    {
+        // Arrange
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"txid":"tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp/auth")
+            .ExpectContent("\"authkey\":\"auth key\"", "\"pkey\":\"phone-key\"", "\"passcode\":\"123456\"")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var txid = await DuoV4.SubmitFactor("auth key", choice, "123456", rest, CancellationToken.None);
+
+        // Assert
+        txid.ShouldBe("tx-id");
+    }
+
+    [Fact]
+    public async Task SubmitFactor_returns_push_transaction_id()
+    {
+        // Arrange
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
+            .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var txid = await DuoV4.SubmitFactor("auth", choice, "", rest, CancellationToken.None);
+
+        // Assert
+        txid.ShouldBe("push-tx-id");
+    }
+
     [Theory]
     [InlineData("push", DuoFactor.Push)]
     [InlineData("mobile_otp", DuoFactor.Passcode)]
@@ -143,6 +179,20 @@ public class DuoV4Test
 
         // Assert
         factor.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(DuoFactor.Push, "push")]
+    [InlineData(DuoFactor.Passcode, "mobile_otp")]
+    [InlineData(DuoFactor.SendPasscodesBySms, "sms_otp")]
+    [InlineData(DuoFactor.Call, "phone_call")]
+    public void GetFactorEndpoint_maps_supported_factors(DuoFactor factor, string expected)
+    {
+        // Arrange / Act
+        var endpoint = DuoV4.GetFactorEndpoint(factor);
+
+        // Assert
+        endpoint.ShouldBe(expected);
     }
 
     [Fact]

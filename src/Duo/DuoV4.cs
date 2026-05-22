@@ -165,6 +165,46 @@ namespace PasswordManagerAccess.Duo
             throw Util.MakeSpecializedError(response);
         }
 
+        internal static async Task<T> PostPromptResponse<T>(
+            RestClient rest,
+            string endpoint,
+            Dictionary<string, object> parameters,
+            CancellationToken cancellationToken
+        )
+        {
+            var response = await rest.PostJsonAsync<Response.Envelope<T>>(endpoint, parameters, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessful)
+                throw Util.MakeSpecializedError((RestResponse)response);
+
+            if (response.Data.Status == "OK" && response.Data.Payload != null)
+                return response.Data.Payload;
+
+            throw Util.MakeSpecializedError(response);
+        }
+
+        internal static async Task<string> SubmitFactor(
+            string authKey,
+            DuoChoice choice,
+            string passcode,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["pkey"] = choice.Device.Id };
+            if (!passcode.IsNullOrEmpty())
+                parameters["passcode"] = passcode;
+
+            var submit = await PostPromptResponse<R.FactorSubmit>(
+                    rest,
+                    $"auth/factors/{GetFactorEndpoint(choice.Factor)}/auth",
+                    parameters,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            return submit.PushTransactionId ?? submit.TransactionId ?? "";
+        }
+
         internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
         {
             var factors = evaluation?.AvailableFactors?.Factors;
@@ -202,6 +242,18 @@ namespace PasswordManagerAccess.Duo
                 "sms_otp" => DuoFactor.SendPasscodesBySms,
                 "phone_call" => DuoFactor.Call,
                 _ => null,
+            };
+        }
+
+        internal static string GetFactorEndpoint(DuoFactor factor)
+        {
+            return factor switch
+            {
+                DuoFactor.Push => "push",
+                DuoFactor.Passcode => "mobile_otp",
+                DuoFactor.SendPasscodesBySms => "sms_otp",
+                DuoFactor.Call => "phone_call",
+                _ => throw Util.MakeInvalidResponseError($"unsupported Duo factor: {factor}"),
             };
         }
 

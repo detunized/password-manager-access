@@ -85,4 +85,13 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         [JsonProperty("name")]
         public string Name;
     }
+
+    public class FactorSubmit
+    {
+        [JsonProperty("push_txid")]
+        public string PushTransactionId;
+
+        [JsonProperty("txid")]
+        public string TransactionId;
+    }
 }
