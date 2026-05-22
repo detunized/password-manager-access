@@ -1,6 +1,9 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.Duo;
 using Shouldly;
@@ -70,6 +73,52 @@ public class DuoV4Test
 
         // Assert
         ex.Message.ShouldBe("Duo: Duo HTML: data-authkey is missing from pwl-prompt-root");
+    }
+
+    [Fact]
+    public async Task GetDevices_fetches_prompt_evaluation()
+    {
+        // Arrange
+        var html = Util.Parse("""<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth key"></div>""");
+        var cookies = new Dictionary<string, string> { ["duo"] = "cookie" };
+        var flow = new RestFlow()
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth%20key", "browser_features=")
+            .ExpectCookie("duo", "cookie")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth%20key", "is_ipad=false")
+            .ExpectCookie("duo", "cookie")
+            .Get(
+                """
+                {
+                    "stat": "OK",
+                    "response": {
+                        "available_unified_auth_factors": {
+                            "factors": [
+                                {
+                                    "factor_type": "push",
+                                    "device_info": {
+                                        "pkey": "phone-key",
+                                        "name": "iPhone"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+                """
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation", "authkey=auth%20key", "browser_features=")
+            .ExpectCookie("duo", "cookie");
+
+        // Act
+        var devices = await DuoV4.GetDevices(html, "https://api.duo.test/prompt/sid?authkey=auth%20key", cookies, flow, null, CancellationToken.None);
+
+        // Assert
+        devices.Length.ShouldBe(1);
+        devices[0].Id.ShouldBe("phone-key");
+        devices[0].Name.ShouldBe("iPhone");
+        devices[0].Factors.ShouldBe([DuoFactor.Push]);
     }
 
     [Theory]

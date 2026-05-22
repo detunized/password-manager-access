@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -39,6 +40,16 @@ namespace PasswordManagerAccess.Duo
             // 2. Detect a redirect to V1
             if (url.Contains("/frame/frameless/v3/auth"))
                 return DuoResult.RedirectToV1;
+
+            if (html.DocumentNode.SelectSingleNode("//form[@id='plugin_form']") == null)
+            {
+                var devices = await GetDevices(html, url, cookies, transport, logger, cancellationToken).ConfigureAwait(false);
+                throw Util.MakeInvalidResponseError(
+                    $"Duo prompt detected; discovered {devices.Length} device(s): "
+                        + string.Join("; ", devices.Select(d => $"{d.Name} [{string.Join(",", d.Factors)}]"))
+                        + ". Submit/poll/exit not yet implemented."
+                );
+            }
 
             return await Legacy.AuthenticateAsync(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken).ConfigureAwait(false);
         }
@@ -94,6 +105,64 @@ namespace PasswordManagerAccess.Duo
                 throw Util.MakeInvalidResponseError("Duo HTML: data-authkey is missing from pwl-prompt-root");
 
             return new Keys(aKey, authKey);
+        }
+
+        internal static async Task<DuoDevice[]> GetDevices(
+            HtmlDocument html,
+            string url,
+            Dictionary<string, string> cookies,
+            IRestTransport transport,
+            ISimpleLogger logger,
+            CancellationToken cancellationToken
+        )
+        {
+            var keys = ExtractKeys(html);
+            var rest = new RestClient(transport, $"https://{new Uri(url).Host}/prompt/{keys.AKey}/", defaultCookies: cookies, logger: logger);
+            return await GetDevices(keys.AuthKey, rest, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal static async Task<DuoDevice[]> GetDevices(string authKey, RestClient rest, CancellationToken cancellationToken)
+        {
+            var encodedAuthKey = authKey.EncodeUriData();
+            var encodedBrowserFeatures = BrowserFeatures.EncodeUriData();
+
+            await GetPromptResponse(rest, $"auth/payload?authkey={encodedAuthKey}&browser_features={encodedBrowserFeatures}", cancellationToken)
+                .ConfigureAwait(false);
+            await GetPromptResponse(rest, $"pre_authn/initialization?authkey={encodedAuthKey}&is_ipad=false", cancellationToken)
+                .ConfigureAwait(false);
+
+            var evaluation = await GetPromptResponse<R.PromptEvaluation>(
+                    rest,
+                    $"pre_authn/evaluation?authkey={encodedAuthKey}&browser_features={encodedBrowserFeatures}",
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            return ParseEvaluation(evaluation);
+        }
+
+        internal static async Task GetPromptResponse(RestClient rest, string endpoint, CancellationToken cancellationToken)
+        {
+            var response = await rest.GetAsync<Response.Envelope<object>>(endpoint, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessful)
+                throw Util.MakeSpecializedError((RestResponse)response);
+
+            if (response.Data.Status == "OK")
+                return;
+
+            throw Util.MakeSpecializedError(response);
+        }
+
+        internal static async Task<T> GetPromptResponse<T>(RestClient rest, string endpoint, CancellationToken cancellationToken)
+        {
+            var response = await rest.GetAsync<Response.Envelope<T>>(endpoint, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessful)
+                throw Util.MakeSpecializedError((RestResponse)response);
+
+            if (response.Data.Status == "OK" && response.Data.Payload != null)
+                return response.Data.Payload;
+
+            throw Util.MakeSpecializedError(response);
         }
 
         internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
@@ -158,6 +227,10 @@ namespace PasswordManagerAccess.Duo
             name = factor.Phone?.Name;
             return name.IsNullOrEmpty() ? pKey : name;
         }
+
+        // Browser feature payload sent before evaluation. Duo validates the shape.
+        private const string BrowserFeatures =
+            """{"touch_supported":false,"platform_authenticator_status":"available","webauthn_supported":true,"screen_resolution_height":1440,"screen_resolution_width":2560,"screen_color_depth":30,"is_uvpa_available":true,"client_capabilities_uvpa":true}""";
 
         //
         // Legacy form-based Duo V4 prompt flow. The old HTML contains a plugin_form and hidden
