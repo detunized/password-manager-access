@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using OneOf;
@@ -192,6 +193,34 @@ public class DuoV4Test
         result.ShouldBeFalse();
         ui.Status.ShouldBe(DuoStatus.Error);
         ui.Text.ShouldBe("Denied");
+    }
+
+    [Fact]
+    public async Task FetchResult_finalizes_auth_and_extracts_redirect_location()
+    {
+        // Arrange
+        var flow = new RestFlow()
+            .Post("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
+            .ExpectContent("\"authkey\":\"auth key\"")
+            .Get("""{"stat":"OK","response":{"url":"https://api.duo.test/frame/v4/oidc/external/exit?code=duo-code&state=duo-state"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/finalize_auth", "authkey=auth%20key")
+            .Get(
+                "",
+                status: HttpStatusCode.Redirect,
+                headers: new Dictionary<string, string> { ["Location"] = "onepassword://mfa?code=app-code&state=app-state" }
+            )
+            .ExpectUrl("https://api.duo.test/frame/v4/oidc/external/exit", "code=duo-code", "state=duo-state");
+
+        var rest = flow.ToRestClient("https://api.duo.test/prompt/sid/");
+        var bareRest = new RestClient(flow);
+
+        // Act
+        var result = await DuoV4.FetchResult("auth key", rest, bareRest, CancellationToken.None);
+
+        // Assert
+        result.Code.ShouldBe("app-code");
+        result.State.ShouldBe("app-state");
     }
 
     [Theory]

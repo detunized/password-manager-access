@@ -239,6 +239,31 @@ namespace PasswordManagerAccess.Duo
             throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
         }
 
+        internal static async Task<CodeState> FetchResult(string authKey, RestClient rest, RestClient bareRest, CancellationToken cancellationToken)
+        {
+            try
+            {
+                await rest.PostJsonAsync("auth/remember_me", new Dictionary<string, object> { ["authkey"] = authKey }, cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // Non-fatal. The browser sends this before finalizing, but the final result is independent.
+            }
+
+            var finalize = await GetPromptResponse<R.FinalizeAuth>(rest, $"auth/finalize_auth?authkey={authKey.EncodeUriData()}", cancellationToken)
+                .ConfigureAwait(false);
+            if (finalize.Url.IsNullOrEmpty())
+                throw Util.MakeInvalidResponseError("finalize auth URL is expected but wasn't found");
+
+            var hop = await bareRest.GetAsync(finalize.Url, RestClient.NoHeaders, RestClient.NoCookies, 1, cancellationToken).ConfigureAwait(false);
+            if (hop.HasError)
+                throw Util.MakeSpecializedError(hop);
+
+            var resultUrl = hop.Headers?.FirstOrDefault(x => string.Equals(x.Key, "Location", StringComparison.OrdinalIgnoreCase)).Value;
+            return ExtractResult(resultUrl ?? hop.RequestUri.AbsoluteUri);
+        }
+
         internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
         {
             var factors = evaluation?.AvailableFactors?.Factors;

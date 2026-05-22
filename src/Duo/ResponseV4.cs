@@ -109,4 +109,10 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         [JsonProperty("reason")]
         public string Reason;
     }
+
+    public class FinalizeAuth
+    {
+        [JsonProperty("url")]
+        public string Url;
+    }
 }
