@@ -192,6 +192,74 @@ public class DuoV4Test
     }
 
     [Fact]
+    public async Task AuthenticateAsync_submits_sms_code_to_sms_endpoint()
+    {
+        // Arrange
+        var ui = new TestDuoUi
+        {
+            Choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.SendPasscodesBySms]), DuoFactor.SendPasscodesBySms, false),
+            Passcode = "1234567",
+        };
+        var flow = new RestFlow()
+            .Get(
+                """<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth"></div>""",
+                cookies: new Dictionary<string, string> { ["duo"] = "cookie" },
+                responseUrl: "https://api.duo.test/prompt/sid?authkey=auth"
+            )
+            .ExpectUrl("https://start.test/auth")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth", "browser_features=")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth", "is_ipad=false")
+            .Get(
+                """
+                {
+                    "stat": "OK",
+                    "response": {
+                        "available_unified_auth_factors": {
+                            "factors": [
+                                {
+                                    "factor_type": "sms_otp",
+                                    "device_info": {
+                                        "pkey": "phone-key",
+                                        "name": "iPhone"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+                """
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation", "authkey=auth", "browser_features=")
+            .Post("""{"stat":"OK","response":{"txid":"send-sms-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/initialize")
+            .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/poll", "authkey=auth", "txid=send-sms-tx-id")
+            .Post("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
+            .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"", "\"code\":\"1234567\"")
+            .Post("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
+            .Get("""{"stat":"OK","response":{"url":"https://api.duo.test/frame/v4/oidc/external/exit?code=duo-code&state=duo-state"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/finalize_auth", "authkey=auth")
+            .Get(
+                "",
+                status: HttpStatusCode.Redirect,
+                headers: new Dictionary<string, string> { ["Location"] = "onepassword://mfa?code=app-code&state=app-state" }
+            )
+            .ExpectUrl("https://api.duo.test/frame/v4/oidc/external/exit", "code=duo-code", "state=duo-state");
+
+        // Act
+        var result = await DuoV4.AuthenticateAsync("https://start.test/auth", [], ui, flow, null, CancellationToken.None);
+
+        // Assert
+        result.AsT0.Code.ShouldBe("app-code");
+        ui.Done.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SubmitFactor_posts_prompt_factor_auth()
     {
         // Arrange

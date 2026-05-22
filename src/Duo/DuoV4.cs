@@ -137,8 +137,20 @@ namespace PasswordManagerAccess.Duo
                     var choice = factorResult.AsT0;
                     if (choice.Factor == DuoFactor.SendPasscodesBySms)
                     {
-                        _ = await SubmitFactor(keys.AuthKey, choice, "", rest, cancellationToken).ConfigureAwait(false);
-                        choice = choice with { Factor = DuoFactor.Passcode };
+                        await SendSmsCode(keys.AuthKey, choice, rest, cancellationToken).ConfigureAwait(false);
+
+                        var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
+                        switch (passcodeResult.Value)
+                        {
+                            case DuoPasscode p:
+                                if (!await SubmitSmsCode(keys.AuthKey, choice, p.Passcode, ui, rest, cancellationToken).ConfigureAwait(false))
+                                    continue;
+
+                                var smsCodeState = await FetchResult(keys.AuthKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
+                                return new DuoResult(smsCodeState.Code, smsCodeState.State, choice.RememberMe);
+                            case DuoCancelled cancelled:
+                                return cancelled;
+                        }
                     }
 
                     var passcode = "";
@@ -266,6 +278,57 @@ namespace PasswordManagerAccess.Duo
                 .ConfigureAwait(false);
 
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
+        }
+
+        internal static async Task SendSmsCode(string authKey, DuoChoice choice, RestClient rest, CancellationToken cancellationToken)
+        {
+            var transactionId = await InitializeSms(authKey, choice, rest, cancellationToken).ConfigureAwait(false);
+            if (transactionId.IsNullOrEmpty())
+                throw Util.MakeInvalidResponseError("SMS transaction ID (txid) is expected but wasn't found");
+
+            await PollSms(authKey, transactionId, rest, cancellationToken).ConfigureAwait(false);
+        }
+
+        internal static async Task<string> InitializeSms(string authKey, DuoChoice choice, RestClient rest, CancellationToken cancellationToken)
+        {
+            var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["pkey"] = choice.Device.Id };
+            var submit = await PostPromptResponse<R.FactorSubmit>(rest, "auth/factors/sms_otp/initialize", parameters, cancellationToken)
+                .ConfigureAwait(false);
+
+            return submit.TransactionId ?? submit.PushTransactionId ?? "";
+        }
+
+        internal static Task PollSms(string authKey, string transactionId, RestClient rest, CancellationToken cancellationToken) =>
+            GetPromptResponse(
+                rest,
+                $"auth/factors/sms_otp/poll?authkey={authKey.EncodeUriData()}&txid={transactionId.EncodeUriData()}",
+                cancellationToken
+            );
+
+        internal static async Task<bool> SubmitSmsCode(
+            string authKey,
+            DuoChoice choice,
+            string code,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            var parameters = new Dictionary<string, object>
+            {
+                ["authkey"] = authKey,
+                ["code"] = code,
+                ["pkey"] = choice.Device.Id,
+            };
+            var response = await PostPromptResponse<R.FactorStatusEnvelope>(rest, "auth/factors/sms_otp/auth", parameters, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (response.Result == null)
+                return true;
+
+            var (status, text) = GetResponseStatus(response.Result);
+            await Util.UpdateUi(status, text, ui, cancellationToken).ConfigureAwait(false);
+            return status == DuoStatus.Success;
         }
 
         internal static async Task<CodeState?> SubmitFactorAndWaitForResult(
