@@ -1,9 +1,11 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using OneOf;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.Duo;
 using Shouldly;
@@ -157,6 +159,41 @@ public class DuoV4Test
         txid.ShouldBe("push-tx-id");
     }
 
+    [Fact]
+    public async Task PollForResultUrl_returns_true_on_success()
+    {
+        // Arrange
+        var rest = new RestFlow()
+            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth%20key", "push_txid=push%20tx-id")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.PollForResultUrl("auth key", DuoFactor.Push, "push tx-id", null, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task PollForResultUrl_returns_false_on_failure()
+    {
+        // Arrange
+        var ui = new TestDuoUi();
+        var rest = new RestFlow()
+            .Get("""{"stat":"OK","response":{"result":{"result":"FAILURE","reason":"Denied"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/status", "authkey=auth", "push_txid=tx-id")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.PollForResultUrl("auth", DuoFactor.Call, "tx-id", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeFalse();
+        ui.Status.ShouldBe(DuoStatus.Error);
+        ui.Text.ShouldBe("Denied");
+    }
+
     [Theory]
     [InlineData("push", DuoFactor.Push)]
     [InlineData("mobile_otp", DuoFactor.Passcode)]
@@ -179,6 +216,23 @@ public class DuoV4Test
 
         // Assert
         factor.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData("SUCCESS", null, DuoStatus.Success, "")]
+    [InlineData("FAILURE", "Denied", DuoStatus.Error, "Denied")]
+    [InlineData("STATUS", "Waiting", DuoStatus.Info, "Waiting")]
+    public void GetResponseStatus_maps_factor_status(string outcome, string reason, DuoStatus expectedStatus, string expectedText)
+    {
+        // Arrange
+        var status = new R.FactorStatus { Outcome = outcome, Reason = reason };
+
+        // Act
+        var result = DuoV4.GetResponseStatus(status);
+
+        // Assert
+        result.Status.ShouldBe(expectedStatus);
+        result.Text.ShouldBe(expectedText);
     }
 
     [Theory]
@@ -344,6 +398,30 @@ public class DuoV4Test
         devices[0].Id.ShouldBe("0");
         devices[0].Name.ShouldBe("iPhone");
         devices[0].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Call]);
+    }
+
+    private class TestDuoUi : IDuoAsyncUi
+    {
+        public DuoStatus Status { get; private set; }
+        public string Text { get; private set; }
+
+        public Task<OneOf<DuoChoice, MfaMethod, DuoCancelled>> ChooseDuoFactor(
+            DuoDevice[] devices,
+            MfaMethod[] otherMethods,
+            CancellationToken cancellationToken
+        ) => throw new NotImplementedException();
+
+        public Task<OneOf<DuoPasscode, DuoCancelled>> ProvideDuoPasscode(DuoDevice device, CancellationToken cancellationToken) =>
+            throw new NotImplementedException();
+
+        public Task DuoDone(CancellationToken cancellationToken) => throw new NotImplementedException();
+
+        public Task UpdateDuoStatus(DuoStatus status, string text, CancellationToken cancellationToken)
+        {
+            Status = status;
+            Text = text;
+            return Task.CompletedTask;
+        }
     }
 
     [Fact]

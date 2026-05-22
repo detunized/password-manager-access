@@ -205,6 +205,40 @@ namespace PasswordManagerAccess.Duo
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
         }
 
+        internal static async Task<bool> PollForResultUrl(
+            string authKey,
+            DuoFactor factor,
+            string transactionId,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            const int maxPollAttempts = 100;
+            var endpoint =
+                $"auth/factors/{GetFactorEndpoint(factor)}/status?authkey={authKey.EncodeUriData()}&push_txid={transactionId.EncodeUriData()}";
+
+            for (var i = 0; i < maxPollAttempts; i += 1)
+            {
+                var response = await GetPromptResponse<R.FactorStatusEnvelope>(rest, endpoint, cancellationToken).ConfigureAwait(false);
+                if (response.Result == null)
+                    continue;
+
+                var (status, text) = GetResponseStatus(response.Result);
+                await Util.UpdateUi(status, text, ui, cancellationToken).ConfigureAwait(false);
+
+                switch (status)
+                {
+                    case DuoStatus.Success:
+                        return true;
+                    case DuoStatus.Error:
+                        return false;
+                }
+            }
+
+            throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
+        }
+
         internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
         {
             var factors = evaluation?.AvailableFactors?.Factors;
@@ -243,6 +277,18 @@ namespace PasswordManagerAccess.Duo
                 "phone_call" => DuoFactor.Call,
                 _ => null,
             };
+        }
+
+        internal static (DuoStatus Status, string Text) GetResponseStatus(R.FactorStatus response)
+        {
+            var status = response.Outcome switch
+            {
+                "SUCCESS" => DuoStatus.Success,
+                "FAILURE" => DuoStatus.Error,
+                _ => DuoStatus.Info,
+            };
+
+            return (status, response.Reason ?? "");
         }
 
         internal static string GetFactorEndpoint(DuoFactor factor)

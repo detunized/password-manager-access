@@ -94,4 +94,19 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         [JsonProperty("txid")]
         public string TransactionId;
     }
+
+    public class FactorStatusEnvelope
+    {
+        [JsonProperty("result")]
+        public FactorStatus Result;
+    }
+
+    public class FactorStatus
+    {
+        [JsonProperty("result")]
+        public string Outcome;
+
+        [JsonProperty("reason")]
+        public string Reason;
+    }
 }
