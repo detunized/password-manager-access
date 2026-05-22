@@ -49,4 +49,40 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         [JsonProperty("reason")]
         public string Reason;
     }
+
+    public class PromptEvaluation
+    {
+        [JsonProperty("available_unified_auth_factors")]
+        public PromptAvailableFactors AvailableFactors;
+    }
+
+    public class PromptAvailableFactors
+    {
+        [JsonProperty("factors")]
+        public PromptFactor[] Factors;
+    }
+
+    public class PromptFactor
+    {
+        [JsonProperty("factor_type")]
+        public string Type;
+
+        [JsonProperty("device_info")]
+        public PromptDevice Device;
+
+        [JsonProperty("phone_info")]
+        public PromptDevice Phone;
+
+        [JsonProperty("pkeys")]
+        public string[] PKeys;
+    }
+
+    public class PromptDevice
+    {
+        [JsonProperty("pkey")]
+        public string PKey;
+
+        [JsonProperty("name")]
+        public string Name;
+    }
 }

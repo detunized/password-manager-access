@@ -12,7 +12,7 @@ namespace PasswordManagerAccess.Test.Duo;
 public class DuoV4Test
 {
     [Fact]
-    public void ExtractKeys_returns_akey_and_authkey()
+    public void ExtractKeys_returns_aKey_and_authKey()
     {
         // Arrange
         var html = Util.Parse(
@@ -29,8 +29,8 @@ public class DuoV4Test
         var data = DuoV4.ExtractKeys(html);
 
         // Assert
-        data.Akey.ShouldBe("sid");
-        data.Authkey.ShouldBe("auth");
+        data.AKey.ShouldBe("sid");
+        data.AuthKey.ShouldBe("auth");
     }
 
     [Fact]
@@ -47,7 +47,7 @@ public class DuoV4Test
     }
 
     [Fact]
-    public void ExtractKeys_throws_when_akey_is_missing()
+    public void ExtractKeys_throws_when_aKey_is_missing()
     {
         // Arrange
         var html = Util.Parse("""<div id="pwl-prompt-root" data-authkey="auth"></div>""");
@@ -60,7 +60,7 @@ public class DuoV4Test
     }
 
     [Fact]
-    public void ExtractKeys_throws_when_authkey_is_missing()
+    public void ExtractKeys_throws_when_authKey_is_missing()
     {
         // Arrange
         var html = Util.Parse("""<div id="pwl-prompt-root" data-akey="sid"></div>""");
@@ -70,6 +70,98 @@ public class DuoV4Test
 
         // Assert
         ex.Message.ShouldBe("Duo: Duo HTML: data-authkey is missing from pwl-prompt-root");
+    }
+
+    [Theory]
+    [InlineData("push", DuoFactor.Push)]
+    [InlineData("mobile_otp", DuoFactor.Passcode)]
+    [InlineData("sms_otp", DuoFactor.SendPasscodesBySms)]
+    [InlineData("phone_call", DuoFactor.Call)]
+    public void MapFactor_maps_supported_prompt_factors(string factorType, DuoFactor expected)
+    {
+        // Arrange / Act
+        var factor = DuoV4.MapFactor(factorType);
+
+        // Assert
+        factor.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void MapFactor_returns_null_for_unsupported_prompt_factors()
+    {
+        // Arrange / Act
+        var factor = DuoV4.MapFactor("bypass_code");
+
+        // Assert
+        factor.ShouldBeNull();
+    }
+
+    [Fact]
+    public void ParseEvaluation_groups_supported_factors_by_device_key()
+    {
+        // Arrange
+        var evaluation = new R.PromptEvaluation
+        {
+            AvailableFactors = new R.PromptAvailableFactors
+            {
+                Factors =
+                [
+                    new R.PromptFactor
+                    {
+                        Type = "push",
+                        Device = new R.PromptDevice { PKey = "phone-key", Name = "iPhone" },
+                    },
+                    new R.PromptFactor { Type = "mobile_otp", PKeys = ["phone-key"] },
+                    new R.PromptFactor
+                    {
+                        Type = "sms_otp",
+                        Device = new R.PromptDevice { PKey = "phone-key", Name = "iPhone" },
+                    },
+                    new R.PromptFactor
+                    {
+                        Type = "phone_call",
+                        Phone = new R.PromptDevice { PKey = "phone-key", Name = "iPhone" },
+                    },
+                    new R.PromptFactor { Type = "bypass_code" },
+                ],
+            },
+        };
+
+        // Act
+        var devices = DuoV4.ParseEvaluation(evaluation);
+
+        // Assert
+        devices.Length.ShouldBe(1);
+        devices[0].Id.ShouldBe("phone-key");
+        devices[0].Name.ShouldBe("iPhone");
+        devices[0].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Passcode, DuoFactor.SendPasscodesBySms, DuoFactor.Call]);
+    }
+
+    [Fact]
+    public void ParseEvaluation_skips_supported_factors_without_device_key()
+    {
+        // Arrange
+        var evaluation = new R.PromptEvaluation
+        {
+            AvailableFactors = new R.PromptAvailableFactors
+            {
+                Factors =
+                [
+                    new R.PromptFactor { Type = "push" },
+                    new R.PromptFactor
+                    {
+                        Type = "phone_call",
+                        Phone = new R.PromptDevice { PKey = "" },
+                    },
+                ],
+            },
+        };
+
+        // Act
+        var devices = DuoV4.ParseEvaluation(evaluation);
+
+        // Assert
+        devices.ShouldBeEmpty();
     }
 
     [Fact]

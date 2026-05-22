@@ -77,7 +77,7 @@ namespace PasswordManagerAccess.Duo
         // and factor state is fetched from /prompt/{sid}/... JSON endpoints.
         //
 
-        internal record struct Keys(string Akey, string Authkey);
+        internal record struct Keys(string AKey, string AuthKey);
 
         internal static Keys ExtractKeys(HtmlDocument html)
         {
@@ -94,6 +94,69 @@ namespace PasswordManagerAccess.Duo
                 throw Util.MakeInvalidResponseError("Duo HTML: data-authkey is missing from pwl-prompt-root");
 
             return new Keys(aKey, authKey);
+        }
+
+        internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
+        {
+            var factors = evaluation?.AvailableFactors?.Factors;
+            if (factors == null)
+                return [];
+
+            var devices = new Dictionary<string, (string Name, List<DuoFactor> Factors)>();
+            foreach (var factor in factors.Where(x => x != null))
+            {
+                var duoFactor = MapFactor(factor.Type);
+                if (duoFactor == null)
+                    continue;
+
+                var pKey = GetDeviceKey(factor);
+                if (pKey.IsNullOrEmpty())
+                    continue;
+
+                var name = GetDeviceName(factor, pKey);
+                if (!devices.TryGetValue(pKey, out var device))
+                    devices[pKey] = device = (name, []);
+
+                if (!device.Factors.Contains(duoFactor.Value))
+                    device.Factors.Add(duoFactor.Value);
+            }
+
+            return devices.Select(x => new DuoDevice(x.Key, x.Value.Name, x.Value.Factors.ToArray())).ToArray();
+        }
+
+        internal static DuoFactor? MapFactor(string factorType)
+        {
+            return factorType switch
+            {
+                "push" => DuoFactor.Push,
+                "mobile_otp" => DuoFactor.Passcode,
+                "sms_otp" => DuoFactor.SendPasscodesBySms,
+                "phone_call" => DuoFactor.Call,
+                _ => null,
+            };
+        }
+
+        internal static string GetDeviceKey(R.PromptFactor factor)
+        {
+            var pKey = factor.Device?.PKey;
+            if (!pKey.IsNullOrEmpty())
+                return pKey;
+
+            pKey = factor.Phone?.PKey;
+            if (!pKey.IsNullOrEmpty())
+                return pKey;
+
+            return factor.PKeys == null || factor.PKeys.Length == 0 ? "" : factor.PKeys[0];
+        }
+
+        internal static string GetDeviceName(R.PromptFactor factor, string pKey)
+        {
+            var name = factor.Device?.Name;
+            if (!name.IsNullOrEmpty())
+                return name;
+
+            name = factor.Phone?.Name;
+            return name.IsNullOrEmpty() ? pKey : name;
         }
 
         //
