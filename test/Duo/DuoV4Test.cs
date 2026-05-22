@@ -1,7 +1,6 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
-using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Threading;
@@ -122,6 +121,74 @@ public class DuoV4Test
         devices[0].Id.ShouldBe("phone-key");
         devices[0].Name.ShouldBe("iPhone");
         devices[0].Factors.ShouldBe([DuoFactor.Push]);
+    }
+
+    [Fact]
+    public async Task AuthenticateAsync_authenticates_prompt_push()
+    {
+        // Arrange
+        var ui = new TestDuoUi { Choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, true) };
+        var flow = new RestFlow()
+            .Get(
+                """<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth"></div>""",
+                cookies: new Dictionary<string, string> { ["duo"] = "cookie" },
+                responseUrl: "https://api.duo.test/prompt/sid?authkey=auth"
+            )
+            .ExpectUrl("https://start.test/auth")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth", "browser_features=")
+            .ExpectCookie("duo", "cookie")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth", "is_ipad=false")
+            .ExpectCookie("duo", "cookie")
+            .Get(
+                """
+                {
+                    "stat": "OK",
+                    "response": {
+                        "available_unified_auth_factors": {
+                            "factors": [
+                                {
+                                    "factor_type": "push",
+                                    "device_info": {
+                                        "pkey": "phone-key",
+                                        "name": "iPhone"
+                                    }
+                                }
+                            ]
+                        }
+                    }
+                }
+                """
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation", "authkey=auth", "browser_features=")
+            .ExpectCookie("duo", "cookie")
+            .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
+            .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
+            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
+            .Post("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
+            .Get("""{"stat":"OK","response":{"url":"https://api.duo.test/frame/v4/oidc/external/exit?code=duo-code&state=duo-state"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/finalize_auth", "authkey=auth")
+            .Get(
+                "",
+                status: HttpStatusCode.Redirect,
+                headers: new Dictionary<string, string> { ["Location"] = "onepassword://mfa?code=app-code&state=app-state" }
+            )
+            .ExpectUrl("https://api.duo.test/frame/v4/oidc/external/exit", "code=duo-code", "state=duo-state");
+
+        // Act
+        var result = await DuoV4.AuthenticateAsync("https://start.test/auth", [], ui, flow, null, CancellationToken.None);
+
+        // Assert
+        var duoResult = result.AsT0;
+        duoResult.Code.ShouldBe("app-code");
+        duoResult.State.ShouldBe("app-state");
+        duoResult.RememberMe.ShouldBeTrue();
+        ui.Devices.Length.ShouldBe(1);
+        ui.Done.ShouldBeTrue();
     }
 
     [Fact]
@@ -486,19 +553,31 @@ public class DuoV4Test
 
     private class TestDuoUi : IDuoAsyncUi
     {
+        public DuoChoice Choice { get; init; }
+        public string Passcode { get; init; }
+        public DuoDevice[] Devices { get; private set; }
         public DuoStatus Status { get; private set; }
         public string Text { get; private set; }
+        public bool Done { get; private set; }
 
         public Task<OneOf<DuoChoice, MfaMethod, DuoCancelled>> ChooseDuoFactor(
             DuoDevice[] devices,
             MfaMethod[] otherMethods,
             CancellationToken cancellationToken
-        ) => throw new NotImplementedException();
+        )
+        {
+            Devices = devices;
+            return Task.FromResult(Choice == null ? IDuoAsyncUi.CancelChoice() : IDuoAsyncUi.Choice(Choice.Device, Choice.Factor, Choice.RememberMe));
+        }
 
         public Task<OneOf<DuoPasscode, DuoCancelled>> ProvideDuoPasscode(DuoDevice device, CancellationToken cancellationToken) =>
-            throw new NotImplementedException();
+            Task.FromResult(Passcode == null ? IDuoAsyncUi.CancelPasscode() : IDuoAsyncUi.Passcode(Passcode));
 
-        public Task DuoDone(CancellationToken cancellationToken) => throw new NotImplementedException();
+        public Task DuoDone(CancellationToken cancellationToken)
+        {
+            Done = true;
+            return Task.CompletedTask;
+        }
 
         public Task UpdateDuoStatus(DuoStatus status, string text, CancellationToken cancellationToken)
         {

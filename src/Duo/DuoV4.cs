@@ -41,17 +41,12 @@ namespace PasswordManagerAccess.Duo
             if (url.Contains("/frame/frameless/v3/auth"))
                 return DuoResult.RedirectToV1;
 
-            if (html.DocumentNode.SelectSingleNode("//form[@id='plugin_form']") == null)
-            {
-                var devices = await GetDevices(html, url, cookies, transport, logger, cancellationToken).ConfigureAwait(false);
-                throw Util.MakeInvalidResponseError(
-                    $"Duo prompt detected; discovered {devices.Length} device(s): "
-                        + string.Join("; ", devices.Select(d => $"{d.Name} [{string.Join(",", d.Factors)}]"))
-                        + ". Submit/poll/exit not yet implemented."
-                );
-            }
+            if (html.DocumentNode.SelectSingleNode("//form[@id='plugin_form']") != null)
+                return await Legacy
+                    .AuthenticateAsync(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken)
+                    .ConfigureAwait(false);
 
-            return await Legacy.AuthenticateAsync(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken).ConfigureAwait(false);
+            return await AuthenticatePrompt(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken).ConfigureAwait(false);
         }
 
         //
@@ -105,6 +100,74 @@ namespace PasswordManagerAccess.Duo
                 throw Util.MakeInvalidResponseError("Duo HTML: data-authkey is missing from pwl-prompt-root");
 
             return new Keys(aKey, authKey);
+        }
+
+        internal static async Task<OneOf<DuoResult, MfaMethod, DuoCancelled>> AuthenticatePrompt(
+            HtmlDocument html,
+            string url,
+            Dictionary<string, string> cookies,
+            MfaMethod[] otherMethods,
+            IDuoAsyncUi ui,
+            IRestTransport transport,
+            ISimpleLogger logger,
+            CancellationToken cancellationToken
+        )
+        {
+            var keys = ExtractKeys(html);
+            var rest = new RestClient(transport, $"https://{new Uri(url).Host}/prompt/{keys.AKey}/", defaultCookies: cookies, logger: logger);
+            var bareRest = new RestClient(transport, defaultCookies: cookies, logger: logger);
+            var devices = await GetDevices(keys.AuthKey, rest, cancellationToken).ConfigureAwait(false);
+            if (devices.Length == 0)
+                throw Util.MakeInvalidResponseError("no devices are registered for authentication");
+
+            try
+            {
+                while (true)
+                {
+                    var factorResult = await ui.ChooseDuoFactor(devices, otherMethods, cancellationToken).ConfigureAwait(false);
+
+                    switch (factorResult.Value)
+                    {
+                        case MfaMethod mfa:
+                            return mfa;
+                        case DuoCancelled cancelled:
+                            return cancelled;
+                    }
+
+                    var choice = factorResult.AsT0;
+                    if (choice.Factor == DuoFactor.SendPasscodesBySms)
+                    {
+                        _ = await SubmitFactor(keys.AuthKey, choice, "", rest, cancellationToken).ConfigureAwait(false);
+                        choice = choice with { Factor = DuoFactor.Passcode };
+                    }
+
+                    var passcode = "";
+                    if (choice.Factor == DuoFactor.Passcode)
+                    {
+                        var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
+                        switch (passcodeResult.Value)
+                        {
+                            case DuoPasscode p:
+                                passcode = p.Passcode;
+                                break;
+                            case DuoCancelled cancelled:
+                                return cancelled;
+                        }
+                    }
+
+                    var maybeResult = await SubmitFactorAndWaitForResult(keys.AuthKey, choice, passcode, ui, rest, bareRest, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (maybeResult == null)
+                        continue;
+
+                    var result = maybeResult.Value;
+                    return new DuoResult(result.Code, result.State, choice.RememberMe);
+                }
+            }
+            finally
+            {
+                await ui.DuoDone(cancellationToken).ConfigureAwait(false);
+            }
         }
 
         internal static async Task<DuoDevice[]> GetDevices(
