@@ -205,6 +205,26 @@ namespace PasswordManagerAccess.Duo
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
         }
 
+        internal static async Task<CodeState?> SubmitFactorAndWaitForResult(
+            string authKey,
+            DuoChoice choice,
+            string passcode,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            RestClient bareRest,
+            CancellationToken cancellationToken
+        )
+        {
+            var transactionId = await SubmitFactor(authKey, choice, passcode, rest, cancellationToken).ConfigureAwait(false);
+            if (transactionId.IsNullOrEmpty())
+                throw Util.MakeInvalidResponseError("transaction ID (txid) is expected but wasn't found");
+
+            if (!await PollForResultUrl(authKey, choice.Factor, transactionId, ui, rest, cancellationToken).ConfigureAwait(false))
+                return null;
+
+            return await FetchResult(authKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
+        }
+
         internal static async Task<bool> PollForResultUrl(
             string authKey,
             DuoFactor factor,

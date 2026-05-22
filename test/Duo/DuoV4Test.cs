@@ -161,6 +161,61 @@ public class DuoV4Test
     }
 
     [Fact]
+    public async Task SubmitFactorAndWaitForResult_returns_null_when_poll_fails()
+    {
+        // Arrange
+        var ui = new TestDuoUi();
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
+            .Get("""{"stat":"OK","response":{"result":{"result":"FAILURE","reason":"Denied"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, "", ui, rest, null, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeNull();
+        ui.Status.ShouldBe(DuoStatus.Error);
+        ui.Text.ShouldBe("Denied");
+    }
+
+    [Fact]
+    public async Task SubmitFactorAndWaitForResult_fetches_result_after_success()
+    {
+        // Arrange
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
+        var flow = new RestFlow()
+            .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
+            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
+            .Post("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
+            .Get("""{"stat":"OK","response":{"url":"https://api.duo.test/frame/v4/oidc/external/exit?code=duo-code&state=duo-state"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/finalize_auth", "authkey=auth")
+            .Get(
+                "",
+                status: HttpStatusCode.Redirect,
+                headers: new Dictionary<string, string> { ["Location"] = "onepassword://mfa?code=app-code&state=app-state" }
+            )
+            .ExpectUrl("https://api.duo.test/frame/v4/oidc/external/exit", "code=duo-code", "state=duo-state");
+
+        var rest = flow.ToRestClient("https://api.duo.test/prompt/sid/");
+        var bareRest = new RestClient(flow);
+
+        // Act
+        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, "", null, rest, bareRest, CancellationToken.None);
+
+        // Assert
+        result.ShouldNotBeNull();
+        result.Value.Code.ShouldBe("app-code");
+        result.Value.State.ShouldBe("app-state");
+    }
+
+    [Fact]
     public async Task PollForResultUrl_returns_true_on_success()
     {
         // Arrange
