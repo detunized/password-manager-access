@@ -192,6 +192,53 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
+    public async Task AuthenticateAsync_returns_cancelled_when_phone_call_is_denied()
+    {
+        // Arrange
+        var ui = new TestDuoUi { Choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Call]), DuoFactor.Call, false) };
+        var flow = new RestFlow()
+            .Get(
+                """<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth"></div>""",
+                cookies: new Dictionary<string, string> { ["duo"] = "cookie" },
+                responseUrl: "https://api.duo.test/prompt/sid?authkey=auth"
+            )
+            .ExpectUrl("https://start.test/auth")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth")
+            .Get(
+                """
+                {
+                    "stat": "OK",
+                    "response": {
+                        "available_unified_auth_factors": {
+                            "factors": [
+                                { "factor_type": "phone_call", "phone_info": { "pkey": "phone-key", "name": "iPhone" } }
+                            ]
+                        }
+                    }
+                }
+                """
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation", "authkey=auth")
+            .Post("""{"stat":"OK","response":{"txid":"call-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call")
+            .Get("""{"stat":"OK","response":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":false,"status_enum":9}}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/poll", "authkey=auth", "txid=call-tx-id");
+        // Intentionally no finalize_auth / oidc exit expectations: a declined call must NOT proceed to either,
+        // and any extra request would fail the RestFlow with "no expectation."
+
+        // Act
+        var result = await DuoV4.AuthenticateAsync("https://start.test/auth", [], ui, flow, null, CancellationToken.None);
+
+        // Assert
+        result.IsT2.ShouldBeTrue();
+        result.AsT2.Reason.ShouldBe("Phone call declined");
+        ui.Done.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AuthenticateAsync_submits_sms_code_to_sms_endpoint()
     {
         // Arrange
@@ -314,6 +361,67 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
+    public async Task SubmitFactor_posts_phone_call_without_auth_suffix()
+    {
+        // Arrange
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Call]), DuoFactor.Call, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"txid":"call-tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call")
+            .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var txid = await DuoV4.SubmitFactor("auth", choice, "", rest, CancellationToken.None);
+
+        // Assert
+        txid.ShouldBe("call-tx-id");
+    }
+
+    [Fact]
+    public async Task PollForResultUrl_polls_phone_call_until_user_accepts()
+    {
+        // Arrange
+        var ui = new TestDuoUi();
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Call]), DuoFactor.Call, false);
+        var rest = new RestFlow()
+            .Get("""{"stat":"OK","response":{"result":"STATUS","status_enum":1}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/poll", "authkey=auth", "txid=call-tx-id")
+            .Get("""{"stat":"OK","response":{"result":"STATUS","status_enum":2}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/poll", "authkey=auth", "txid=call-tx-id")
+            .Get("""{"stat":"OK","response":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/poll", "authkey=auth", "txid=call-tx-id")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.PollForResultUrl("auth", choice, "call-tx-id", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeTrue();
+        ui.Status.ShouldBe(DuoStatus.Success);
+    }
+
+    [Fact]
+    public async Task PollForResultUrl_returns_false_when_user_denies_phone_call()
+    {
+        // Arrange: terminal poll returns Result="SUCCESS" but authn_evaluation.is_allowed=false (real Duo denial shape).
+        var ui = new TestDuoUi();
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Call]), DuoFactor.Call, false);
+        var rest = new RestFlow()
+            .Get("""{"stat":"OK","response":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":false,"status_enum":9}}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/poll", "authkey=auth", "txid=call-tx-id")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.PollForResultUrl("auth", choice, "call-tx-id", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeFalse();
+        ui.Status.ShouldBe(DuoStatus.Error);
+        ui.Text.ShouldBe("Denied");
+    }
+
+    [Fact]
     public async Task PollForResultUrl_uses_hardtoken_slug_for_hardtoken_choice()
     {
         // Arrange
@@ -409,11 +517,11 @@ public class DuoV4Test : TestBase
         var ui = new TestDuoUi();
         var rest = new RestFlow()
             .Get("""{"stat":"OK","response":{"result":{"result":"FAILURE","reason":"Denied"}}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/phone_call/status", "authkey=auth", "push_txid=tx-id")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=tx-id")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Call]), DuoFactor.Call, false);
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
         var result = await DuoV4.PollForResultUrl("auth", choice, "tx-id", ui, rest, CancellationToken.None);
 
         // Assert

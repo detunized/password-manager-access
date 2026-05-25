@@ -170,7 +170,13 @@ namespace PasswordManagerAccess.Duo
                     var maybeResult = await SubmitFactorAndWaitForResult(keys.AuthKey, choice, passcode, ui, rest, bareRest, cancellationToken)
                         .ConfigureAwait(false);
                     if (maybeResult == null)
+                    {
+                        // Duo's own UI treats a declined call as terminal (shows "Try again" but doesn't auto-retry),
+                        // so don't loop back into ChooseDuoFactor and dial the user again.
+                        if (choice.Factor == DuoFactor.Call)
+                            return new DuoCancelled("Phone call declined");
                         continue;
+                    }
 
                     var result = maybeResult.Value;
                     return new DuoResult(result.Code, result.State, choice.RememberMe);
@@ -271,8 +277,11 @@ namespace PasswordManagerAccess.Duo
             if (!passcode.IsNullOrEmpty())
                 parameters["passcode"] = passcode;
 
-            var submit = await PostPromptResponse<R.FactorSubmit>(rest, $"auth/factors/{GetFactorSlug(choice)}/auth", parameters, cancellationToken)
-                .ConfigureAwait(false);
+            // Phone call posts to /auth/factors/phone_call directly; other factors take the /auth suffix.
+            var slug = GetFactorSlug(choice);
+            var endpoint = choice.Factor == DuoFactor.Call ? $"auth/factors/{slug}" : $"auth/factors/{slug}/auth";
+
+            var submit = await PostPromptResponse<R.FactorSubmit>(rest, endpoint, parameters, cancellationToken).ConfigureAwait(false);
 
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
         }
@@ -357,6 +366,9 @@ namespace PasswordManagerAccess.Duo
             CancellationToken cancellationToken
         )
         {
+            if (choice.Factor == DuoFactor.Call)
+                return await PollPhoneCallForResult(authKey, transactionId, ui, rest, cancellationToken).ConfigureAwait(false);
+
             const int maxPollAttempts = 100;
             var endpoint = $"auth/factors/{GetFactorSlug(choice)}/status?authkey={authKey.EncodeUriData()}&push_txid={transactionId.EncodeUriData()}";
 
@@ -376,6 +388,45 @@ namespace PasswordManagerAccess.Duo
                     case DuoStatus.Error:
                         return false;
                 }
+            }
+
+            throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
+        }
+
+        // Phone call poll returns a different shape than push/mobile_otp:
+        // {"result":"STATUS","status_enum":N} while ringing; a terminal poll returns "SUCCESS"
+        // regardless of outcome and carries the verdict in auth_result.authn_evaluation.is_allowed.
+        internal static async Task<bool> PollPhoneCallForResult(
+            string authKey,
+            string transactionId,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            const int maxPollAttempts = 100;
+            var endpoint = $"auth/factors/phone_call/poll?authkey={authKey.EncodeUriData()}&txid={transactionId.EncodeUriData()}";
+
+            for (var i = 0; i < maxPollAttempts; i += 1)
+            {
+                var response = await GetPromptResponse<R.PhoneCallStatus>(rest, endpoint, cancellationToken).ConfigureAwait(false);
+                var outcome = response.Result ?? "";
+
+                if (outcome.Equals("STATUS", StringComparison.OrdinalIgnoreCase))
+                {
+                    await Util.UpdateUi(DuoStatus.Info, "Calling...", ui, cancellationToken).ConfigureAwait(false);
+                    continue;
+                }
+
+                var isAllowed = response.AuthResult?.AuthnEvaluation?.IsAllowed ?? false;
+                if (isAllowed)
+                {
+                    await Util.UpdateUi(DuoStatus.Success, "SUCCESS", ui, cancellationToken).ConfigureAwait(false);
+                    return true;
+                }
+
+                await Util.UpdateUi(DuoStatus.Error, "Denied", ui, cancellationToken).ConfigureAwait(false);
+                return false;
             }
 
             throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");

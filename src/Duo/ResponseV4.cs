@@ -110,6 +110,32 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         public string Reason;
     }
 
+    public class PhoneCallStatus
+    {
+        [JsonProperty("result")]
+        public string Result;
+
+        [JsonProperty("status_enum")]
+        public int StatusEnum;
+
+        // Only present once polling reaches a terminal state. Carries the actual auth verdict
+        // in authn_evaluation.is_allowed (Result remains "SUCCESS" even when the user denied).
+        [JsonProperty("auth_result")]
+        public PhoneCallAuthResult AuthResult;
+    }
+
+    public class PhoneCallAuthResult
+    {
+        [JsonProperty("authn_evaluation")]
+        public PhoneCallAuthEvaluation AuthnEvaluation;
+    }
+
+    public class PhoneCallAuthEvaluation
+    {
+        [JsonProperty("is_allowed")]
+        public bool IsAllowed;
+    }
+
     public class FinalizeAuth
     {
         [JsonProperty("url")]
