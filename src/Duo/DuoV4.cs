@@ -326,15 +326,13 @@ namespace PasswordManagerAccess.Duo
                 ["code"] = code,
                 ["pkey"] = choice.Device.Id,
             };
-            var response = await PostPromptResponse<R.FactorStatusEnvelope>(rest, "auth/factors/sms_otp/auth", parameters, cancellationToken)
+            var response = await PostPromptResponse<R.AuthResult>(rest, "auth/factors/sms_otp/auth", parameters, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (response.Result == null)
-                return true;
-
-            var (status, text) = GetResponseStatus(response.Result);
-            await Util.UpdateUi(status, text, ui, cancellationToken).ConfigureAwait(false);
-            return status == DuoStatus.Success;
+            var isAllowed = response.AuthnEvaluation?.IsAllowed ?? false;
+            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, isAllowed ? "SUCCESS" : "Invalid code", ui, cancellationToken)
+                .ConfigureAwait(false);
+            return isAllowed;
         }
 
         internal static async Task<CodeState?> SubmitFactorAndWaitForResult(

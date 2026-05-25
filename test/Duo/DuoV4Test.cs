@@ -284,7 +284,7 @@ public class DuoV4Test : TestBase
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/poll", "authkey=auth", "txid=send-sms-tx-id")
-            .Post("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"status_enum":5},"authz_evaluation":{"is_allowed":true}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"", "\"code\":\"1234567\"")
             .Post("""{"stat":"OK","response":{}}""")
@@ -436,6 +436,46 @@ public class DuoV4Test : TestBase
 
         // Assert
         result.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SubmitSmsCode_returns_true_when_authn_is_allowed()
+    {
+        // Arrange
+        var ui = new TestDuoUi();
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.SendPasscodesBySms]), DuoFactor.SendPasscodesBySms, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"status_enum":5},"authz_evaluation":{"is_allowed":true}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
+            .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"", "\"code\":\"1234567\"")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.SubmitSmsCode("auth", choice, "1234567", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeTrue();
+        ui.Status.ShouldBe(DuoStatus.Success);
+    }
+
+    [Fact]
+    public async Task SubmitSmsCode_returns_false_when_authn_is_denied()
+    {
+        // Arrange: real wire shape for a wrong code — Duo returns 200/OK with is_allowed=false and status_enum=11.
+        var ui = new TestDuoUi();
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.SendPasscodesBySms]), DuoFactor.SendPasscodesBySms, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"status_enum":11},"authz_evaluation":{"is_allowed":true}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.SubmitSmsCode("auth", choice, "0000000", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeFalse();
+        ui.Status.ShouldBe(DuoStatus.Error);
+        ui.Text.ShouldBe("Invalid code");
     }
 
     [Fact]

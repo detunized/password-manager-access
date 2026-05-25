@@ -121,16 +121,18 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         // Only present once polling reaches a terminal state. Carries the actual auth verdict
         // in authn_evaluation.is_allowed (Result remains "SUCCESS" even when the user denied).
         [JsonProperty("auth_result")]
-        public PhoneCallAuthResult AuthResult;
+        public AuthResult AuthResult;
     }
 
-    public class PhoneCallAuthResult
+    // Shape used by terminal Duo responses: nested under "auth_result" for phone_call's poll,
+    // or returned directly at .response for sms_otp's submit endpoint.
+    public class AuthResult
     {
         [JsonProperty("authn_evaluation")]
-        public PhoneCallAuthEvaluation AuthnEvaluation;
+        public AuthEvaluation AuthnEvaluation;
     }
 
-    public class PhoneCallAuthEvaluation
+    public class AuthEvaluation
     {
         [JsonProperty("is_allowed")]
         public bool IsAllowed;
