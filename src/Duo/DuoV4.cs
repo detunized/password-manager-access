@@ -416,26 +416,36 @@ namespace PasswordManagerAccess.Duo
             if (factors == null)
                 return [];
 
-            var devices = new Dictionary<string, (string Name, List<DuoFactor> Factors)>();
+            var names = new Dictionary<string, string>();
+            var order = new List<string>();
+            var factorsByDevice = new Dictionary<string, List<DuoFactor>>();
+
             foreach (var factor in factors.Where(x => x != null))
             {
                 var duoFactor = MapFactor(factor.Type);
                 if (duoFactor == null)
                     continue;
 
-                var pKey = GetDeviceKey(factor);
-                if (pKey.IsNullOrEmpty())
-                    continue;
+                foreach (var pKey in GetDeviceKeys(factor))
+                {
+                    if (!factorsByDevice.TryGetValue(pKey, out var deviceFactors))
+                    {
+                        factorsByDevice[pKey] = deviceFactors = [];
+                        order.Add(pKey);
+                    }
 
-                var name = GetDeviceName(factor, pKey);
-                if (!devices.TryGetValue(pKey, out var device))
-                    devices[pKey] = device = (name, []);
+                    if (!deviceFactors.Contains(duoFactor.Value))
+                        deviceFactors.Add(duoFactor.Value);
 
-                if (!device.Factors.Contains(duoFactor.Value))
-                    device.Factors.Add(duoFactor.Value);
+                    // A factor carrying device_info/phone_info knows the device name;
+                    // a factor with only pkeys[] doesn't. Let any named factor fill it in.
+                    var name = GetDeviceName(factor);
+                    if (!name.IsNullOrEmpty() && !names.ContainsKey(pKey))
+                        names[pKey] = name;
+                }
             }
 
-            return devices.Select(x => new DuoDevice(x.Key, x.Value.Name, x.Value.Factors.ToArray())).ToArray();
+            return order.Select(pKey => new DuoDevice(pKey, names.GetValueOrDefault(pKey, pKey), factorsByDevice[pKey].ToArray())).ToArray();
         }
 
         internal static DuoFactor? MapFactor(string factorType)
@@ -474,27 +484,35 @@ namespace PasswordManagerAccess.Duo
             };
         }
 
-        internal static string GetDeviceKey(R.PromptFactor factor)
+        internal static IEnumerable<string> GetDeviceKeys(R.PromptFactor factor)
         {
-            var pKey = factor.Device?.PKey;
-            if (!pKey.IsNullOrEmpty())
-                return pKey;
+            var devicePKey = factor.Device?.PKey;
+            if (!devicePKey.IsNullOrEmpty())
+            {
+                yield return devicePKey;
+                yield break;
+            }
 
-            pKey = factor.Phone?.PKey;
-            if (!pKey.IsNullOrEmpty())
-                return pKey;
+            var phonePKey = factor.Phone?.PKey;
+            if (!phonePKey.IsNullOrEmpty())
+            {
+                yield return phonePKey;
+                yield break;
+            }
 
-            return factor.PKeys == null || factor.PKeys.Length == 0 ? "" : factor.PKeys[0];
+            if (factor.PKeys != null)
+                foreach (var pKey in factor.PKeys)
+                    if (!pKey.IsNullOrEmpty())
+                        yield return pKey;
         }
 
-        internal static string GetDeviceName(R.PromptFactor factor, string pKey)
+        internal static string GetDeviceName(R.PromptFactor factor)
         {
             var name = factor.Device?.Name;
             if (!name.IsNullOrEmpty())
                 return name;
 
-            name = factor.Phone?.Name;
-            return name.IsNullOrEmpty() ? pKey : name;
+            return factor.Phone?.Name ?? "";
         }
 
         // Browser feature payload sent before evaluation. Duo validates the shape.

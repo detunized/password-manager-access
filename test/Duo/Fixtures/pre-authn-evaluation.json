@@ -1,0 +1,95 @@
+{
+    "stat": "OK",
+    "response": {
+        "action": "auth",
+        "authz_evaluation": {
+            "blocks": [],
+            "device": {
+                "os": 18
+            },
+            "is_allowed": true,
+            "warns": []
+        },
+        "available_unified_auth_factors": {
+            "factors": [{
+                "factor_type": "push",
+                "device_info": {
+                    "pkey": "DP5PIJAZGP0JJ6LPCK79",
+                    "name": "\"iPhone 16\" (••-••••-•••5559)",
+                    "requires_sms_compliance_text": false,
+                    "end_of_number": "5559"
+                }
+            }, {
+                "factor_type": "push",
+                "device_info": {
+                    "pkey": "DPF3AYUQ6ID18PNVFVIE",
+                    "name": "\"Fandroid\" (•••-•••-0123)",
+                    "requires_sms_compliance_text": false,
+                    "end_of_number": "0123"
+                }
+            }, {
+                "factor_type": "push",
+                "device_info": {
+                    "pkey": "DPMFWUEU5X4CI3I6JASJ",
+                    "name": "Android",
+                    "requires_sms_compliance_text": false
+                }
+            }, {
+                "factor_type": "mobile_otp",
+                "passcode_lengths": [6],
+                "pkeys": ["DP5PIJAZGP0JJ6LPCK79", "DPF3AYUQ6ID18PNVFVIE", "DPMFWUEU5X4CI3I6JASJ"]
+            }, {
+                "factor_type": "hardtoken",
+                "passcode_lengths": [6]
+            }, {
+                "factor_type": "sms_otp",
+                "passcode_lengths": [7],
+                "device_info": {
+                    "pkey": "DP5PIJAZGP0JJ6LPCK79",
+                    "name": "\"iPhone 16\" (••-••••-•••5559)",
+                    "end_of_number": "5559",
+                    "requires_compliance_text": false
+                }
+            }, {
+                "factor_type": "sms_otp",
+                "passcode_lengths": [7],
+                "device_info": {
+                    "pkey": "DPF3AYUQ6ID18PNVFVIE",
+                    "name": "\"Fandroid\" (•••-•••-0123)",
+                    "end_of_number": "0123",
+                    "requires_compliance_text": false
+                }
+            }, {
+                "factor_type": "phone_call",
+                "phone_info": {
+                    "pkey": "DP5PIJAZGP0JJ6LPCK79",
+                    "name": "\"iPhone 16\" (••-••••-•••5559)",
+                    "end_of_number": "5559",
+                    "requires_compliance_text": false,
+                    "keypress_confirm": ""
+                }
+            }, {
+                "factor_type": "phone_call",
+                "phone_info": {
+                    "pkey": "DPF3AYUQ6ID18PNVFVIE",
+                    "name": "\"Fandroid\" (•••-•••-0123)",
+                    "end_of_number": "0123",
+                    "requires_compliance_text": false,
+                    "keypress_confirm": ""
+                }
+            }, {
+                "factor_type": "bypass_code",
+                "passcode_lengths": [9]
+            }]
+        },
+        "can_opt_out_of_push": false,
+        "initial_user_action": "auth",
+        "is_browser_trusted": "undecided",
+        "show_good_news": false,
+        "failed_auth_methods": [],
+        "enable_auto_prompt": true,
+        "has_device_health_report": false,
+        "show_new_phone_option_in_help_menu": false,
+        "max_authenticators_limit_reached": false
+    }
+}

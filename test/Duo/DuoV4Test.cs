@@ -14,7 +14,7 @@ using R = PasswordManagerAccess.Duo.ResponseV4;
 
 namespace PasswordManagerAccess.Test.Duo;
 
-public class DuoV4Test
+public class DuoV4Test : TestBase
 {
     [Fact]
     public void ExtractKeys_returns_aKey_and_authKey()
@@ -507,6 +507,59 @@ public class DuoV4Test
         devices[0].Id.ShouldBe("phone-key");
         devices[0].Name.ShouldBe("iPhone");
         devices[0].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Passcode, DuoFactor.SendPasscodesBySms, DuoFactor.Call]);
+    }
+
+    [Fact]
+    public void ParseEvaluation_fans_out_pkeys_factors_to_every_listed_device()
+    {
+        // Arrange
+        var envelope = ParseFixture<PasswordManagerAccess.Duo.Response.Envelope<R.PromptEvaluation>>("pre-authn-evaluation");
+
+        // Act
+        var devices = DuoV4.ParseEvaluation(envelope.Payload);
+
+        // Assert
+        devices.Length.ShouldBe(3);
+
+        devices[0].Id.ShouldBe("DP5PIJAZGP0JJ6LPCK79");
+        devices[0].Name.ShouldBe("\"iPhone 16\" (••-••••-•••5559)");
+        devices[0].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Passcode, DuoFactor.SendPasscodesBySms, DuoFactor.Call]);
+
+        devices[1].Id.ShouldBe("DPF3AYUQ6ID18PNVFVIE");
+        devices[1].Name.ShouldBe("\"Fandroid\" (•••-•••-0123)");
+        devices[1].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Passcode, DuoFactor.SendPasscodesBySms, DuoFactor.Call]);
+
+        devices[2].Id.ShouldBe("DPMFWUEU5X4CI3I6JASJ");
+        devices[2].Name.ShouldBe("Android");
+        devices[2].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Passcode]);
+    }
+
+    [Fact]
+    public void ParseEvaluation_uses_named_factor_for_device_name_regardless_of_order()
+    {
+        // Arrange: mobile_otp (anonymous) listed before push (named) — name should still come from push.
+        var evaluation = new R.PromptEvaluation
+        {
+            AvailableFactors = new R.PromptAvailableFactors
+            {
+                Factors =
+                [
+                    new R.PromptFactor { Type = "mobile_otp", PKeys = ["k1"] },
+                    new R.PromptFactor
+                    {
+                        Type = "push",
+                        Device = new R.PromptDevice { PKey = "k1", Name = "iPhone" },
+                    },
+                ],
+            },
+        };
+
+        // Act
+        var devices = DuoV4.ParseEvaluation(evaluation);
+
+        // Assert
+        devices.Length.ShouldBe(1);
+        devices[0].Name.ShouldBe("iPhone");
     }
 
     [Fact]
