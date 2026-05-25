@@ -296,6 +296,41 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
+    public async Task SubmitFactor_posts_hardtoken_passcode_without_pkey()
+    {
+        // Arrange
+        var choice = new DuoChoice(new DuoDevice("hardtoken", "Hardware token", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
+        var rest = new RestFlow()
+            .Post("""{"stat":"OK","response":{"txid":"tx-id"}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken/auth")
+            .ExpectContent("\"authkey\":\"auth\"", "\"passcode\":\"654321\"")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var txid = await DuoV4.SubmitFactor("auth", choice, "654321", rest, CancellationToken.None);
+
+        // Assert
+        txid.ShouldBe("tx-id");
+    }
+
+    [Fact]
+    public async Task PollForResultUrl_uses_hardtoken_slug_for_hardtoken_choice()
+    {
+        // Arrange
+        var choice = new DuoChoice(new DuoDevice("hardtoken", "Hardware token", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
+        var rest = new RestFlow()
+            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken/status", "authkey=auth", "push_txid=tx-id")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.PollForResultUrl("auth", choice, "tx-id", null, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task SubmitFactorAndWaitForResult_returns_null_when_poll_fails()
     {
         // Arrange
@@ -360,7 +395,8 @@ public class DuoV4Test : TestBase
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var result = await DuoV4.PollForResultUrl("auth key", DuoFactor.Push, "push tx-id", null, rest, CancellationToken.None);
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
+        var result = await DuoV4.PollForResultUrl("auth key", choice, "push tx-id", null, rest, CancellationToken.None);
 
         // Assert
         result.ShouldBeTrue();
@@ -377,7 +413,8 @@ public class DuoV4Test : TestBase
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var result = await DuoV4.PollForResultUrl("auth", DuoFactor.Call, "tx-id", ui, rest, CancellationToken.None);
+        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Call]), DuoFactor.Call, false);
+        var result = await DuoV4.PollForResultUrl("auth", choice, "tx-id", ui, rest, CancellationToken.None);
 
         // Assert
         result.ShouldBeFalse();
@@ -519,7 +556,7 @@ public class DuoV4Test : TestBase
         var devices = DuoV4.ParseEvaluation(envelope.Payload);
 
         // Assert
-        devices.Length.ShouldBe(3);
+        devices.Length.ShouldBe(4);
 
         devices[0].Id.ShouldBe("DP5PIJAZGP0JJ6LPCK79");
         devices[0].Name.ShouldBe("\"iPhone 16\" (••-••••-•••5559)");
@@ -532,6 +569,10 @@ public class DuoV4Test : TestBase
         devices[2].Id.ShouldBe("DPMFWUEU5X4CI3I6JASJ");
         devices[2].Name.ShouldBe("Android");
         devices[2].Factors.ShouldBe([DuoFactor.Push, DuoFactor.Passcode]);
+
+        devices[3].Id.ShouldBe("hardtoken");
+        devices[3].Name.ShouldBe("Hardware token");
+        devices[3].Factors.ShouldBe([DuoFactor.Passcode]);
     }
 
     [Fact]

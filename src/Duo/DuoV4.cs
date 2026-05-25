@@ -265,16 +265,13 @@ namespace PasswordManagerAccess.Duo
             CancellationToken cancellationToken
         )
         {
-            var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["pkey"] = choice.Device.Id };
+            var parameters = new Dictionary<string, object> { ["authkey"] = authKey };
+            if (choice.Device.Id != HardtokenDeviceId)
+                parameters["pkey"] = choice.Device.Id;
             if (!passcode.IsNullOrEmpty())
                 parameters["passcode"] = passcode;
 
-            var submit = await PostPromptResponse<R.FactorSubmit>(
-                    rest,
-                    $"auth/factors/{GetFactorEndpoint(choice.Factor)}/auth",
-                    parameters,
-                    cancellationToken
-                )
+            var submit = await PostPromptResponse<R.FactorSubmit>(rest, $"auth/factors/{GetFactorSlug(choice)}/auth", parameters, cancellationToken)
                 .ConfigureAwait(false);
 
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
@@ -345,7 +342,7 @@ namespace PasswordManagerAccess.Duo
             if (transactionId.IsNullOrEmpty())
                 throw Util.MakeInvalidResponseError("transaction ID (txid) is expected but wasn't found");
 
-            if (!await PollForResultUrl(authKey, choice.Factor, transactionId, ui, rest, cancellationToken).ConfigureAwait(false))
+            if (!await PollForResultUrl(authKey, choice, transactionId, ui, rest, cancellationToken).ConfigureAwait(false))
                 return null;
 
             return await FetchResult(authKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
@@ -353,7 +350,7 @@ namespace PasswordManagerAccess.Duo
 
         internal static async Task<bool> PollForResultUrl(
             string authKey,
-            DuoFactor factor,
+            DuoChoice choice,
             string transactionId,
             IDuoAsyncUi ui,
             RestClient rest,
@@ -361,8 +358,7 @@ namespace PasswordManagerAccess.Duo
         )
         {
             const int maxPollAttempts = 100;
-            var endpoint =
-                $"auth/factors/{GetFactorEndpoint(factor)}/status?authkey={authKey.EncodeUriData()}&push_txid={transactionId.EncodeUriData()}";
+            var endpoint = $"auth/factors/{GetFactorSlug(choice)}/status?authkey={authKey.EncodeUriData()}&push_txid={transactionId.EncodeUriData()}";
 
             for (var i = 0; i < maxPollAttempts; i += 1)
             {
@@ -420,29 +416,38 @@ namespace PasswordManagerAccess.Duo
             var order = new List<string>();
             var factorsByDevice = new Dictionary<string, List<DuoFactor>>();
 
+            void AddFactor(string pKey, string name, DuoFactor duoFactor)
+            {
+                if (!factorsByDevice.TryGetValue(pKey, out var deviceFactors))
+                {
+                    factorsByDevice[pKey] = deviceFactors = [];
+                    order.Add(pKey);
+                }
+
+                if (!deviceFactors.Contains(duoFactor))
+                    deviceFactors.Add(duoFactor);
+
+                // A factor carrying device_info/phone_info knows the device name;
+                // a factor with only pkeys[] doesn't. Let any named factor fill it in.
+                if (!name.IsNullOrEmpty() && !names.ContainsKey(pKey))
+                    names[pKey] = name;
+            }
+
             foreach (var factor in factors.Where(x => x != null))
             {
                 var duoFactor = MapFactor(factor.Type);
                 if (duoFactor == null)
                     continue;
 
-                foreach (var pKey in GetDeviceKeys(factor))
+                // Hardtokens are not tied to a registered device, surface them as a single synthetic device.
+                if (factor.Type == "hardtoken")
                 {
-                    if (!factorsByDevice.TryGetValue(pKey, out var deviceFactors))
-                    {
-                        factorsByDevice[pKey] = deviceFactors = [];
-                        order.Add(pKey);
-                    }
-
-                    if (!deviceFactors.Contains(duoFactor.Value))
-                        deviceFactors.Add(duoFactor.Value);
-
-                    // A factor carrying device_info/phone_info knows the device name;
-                    // a factor with only pkeys[] doesn't. Let any named factor fill it in.
-                    var name = GetDeviceName(factor);
-                    if (!name.IsNullOrEmpty() && !names.ContainsKey(pKey))
-                        names[pKey] = name;
+                    AddFactor(HardtokenDeviceId, HardtokenDeviceName, duoFactor.Value);
+                    continue;
                 }
+
+                foreach (var pKey in GetDeviceKeys(factor))
+                    AddFactor(pKey, GetDeviceName(factor), duoFactor.Value);
             }
 
             return order.Select(pKey => new DuoDevice(pKey, names.GetValueOrDefault(pKey, pKey), factorsByDevice[pKey].ToArray())).ToArray();
@@ -456,6 +461,7 @@ namespace PasswordManagerAccess.Duo
                 "mobile_otp" => DuoFactor.Passcode,
                 "sms_otp" => DuoFactor.SendPasscodesBySms,
                 "phone_call" => DuoFactor.Call,
+                "hardtoken" => DuoFactor.Passcode,
                 _ => null,
             };
         }
@@ -483,6 +489,9 @@ namespace PasswordManagerAccess.Duo
                 _ => throw Util.MakeInvalidResponseError($"unsupported Duo factor: {factor}"),
             };
         }
+
+        internal static string GetFactorSlug(DuoChoice choice) =>
+            choice.Device.Id == HardtokenDeviceId ? "hardtoken" : GetFactorEndpoint(choice.Factor);
 
         internal static IEnumerable<string> GetDeviceKeys(R.PromptFactor factor)
         {
@@ -514,6 +523,10 @@ namespace PasswordManagerAccess.Duo
 
             return factor.Phone?.Name ?? "";
         }
+
+        // Synthetic id and name for the hardtoken "device" (hardtokens are not tied to a registered device).
+        internal const string HardtokenDeviceId = "hardtoken";
+        internal const string HardtokenDeviceName = "Hardware token";
 
         // Browser feature payload sent before evaluation. Duo validates the shape.
         private const string BrowserFeatures =
