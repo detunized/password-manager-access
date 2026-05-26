@@ -166,7 +166,9 @@ public class DuoV4Test : TestBase
             .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
-            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .Get(
+                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}}"""
+            )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
             .Post("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
@@ -427,12 +429,14 @@ public class DuoV4Test : TestBase
         // Arrange
         var choice = new DuoChoice(new DuoDevice("hardtoken", "Hardware token", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
         var rest = new RestFlow()
-            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .Get(
+                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}}"""
+            )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken/status", "authkey=auth", "push_txid=tx-id")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var result = await DuoV4.PollForResultUrl("auth", choice, "tx-id", null, rest, CancellationToken.None);
+        var result = await DuoV4.PollForResultUrl("auth", choice, "tx-id", new TestDuoUi(), rest, CancellationToken.None);
 
         // Assert
         result.ShouldBeTrue();
@@ -508,7 +512,9 @@ public class DuoV4Test : TestBase
         var flow = new RestFlow()
             .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
-            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .Get(
+                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}}"""
+            )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
             .Post("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
@@ -525,7 +531,7 @@ public class DuoV4Test : TestBase
         var bareRest = new RestClient(flow);
 
         // Act
-        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, "", null, rest, bareRest, CancellationToken.None);
+        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, "", new TestDuoUi(), rest, bareRest, CancellationToken.None);
 
         // Assert
         result.ShouldNotBeNull();
@@ -538,25 +544,29 @@ public class DuoV4Test : TestBase
     {
         // Arrange
         var rest = new RestFlow()
-            .Get("""{"stat":"OK","response":{"result":{"result":"SUCCESS"}}}""")
+            .Get(
+                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}}"""
+            )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth%20key", "push_txid=push%20tx-id")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
         var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
-        var result = await DuoV4.PollForResultUrl("auth key", choice, "push tx-id", null, rest, CancellationToken.None);
+        var result = await DuoV4.PollForResultUrl("auth key", choice, "push tx-id", new TestDuoUi(), rest, CancellationToken.None);
 
         // Assert
         result.ShouldBeTrue();
     }
 
     [Fact]
-    public async Task PollForResultUrl_returns_false_on_failure()
+    public async Task PollForResultUrl_returns_false_when_user_denies_push()
     {
-        // Arrange
+        // Arrange: real wire shape captured on push denial — outer result is "SUCCESS" but is_allowed=false.
         var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Get("""{"stat":"OK","response":{"result":{"result":"FAILURE","reason":"Denied"}}}""")
+            .Get(
+                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":false,"status_enum":6}}}}}"""
+            )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=tx-id")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 

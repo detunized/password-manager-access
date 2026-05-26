@@ -108,6 +108,11 @@ namespace PasswordManagerAccess.Duo.ResponseV4
 
         [JsonProperty("reason")]
         public string Reason;
+
+        // Present on the terminal poll response. The outer Outcome is "SUCCESS" even when the user
+        // denied; the actual verdict lives in authn_evaluation.is_allowed inside auth_result.
+        [JsonProperty("auth_result")]
+        public AuthResult AuthResult;
     }
 
     public class PhoneCallStatus

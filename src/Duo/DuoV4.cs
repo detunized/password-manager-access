@@ -376,16 +376,30 @@ namespace PasswordManagerAccess.Duo
                 if (response.Result == null)
                     continue;
 
-                var (status, text) = GetResponseStatus(response.Result);
-                await Util.UpdateUi(status, text, ui, cancellationToken).ConfigureAwait(false);
-
-                switch (status)
+                // "STATUS" means "still polling"; "SUCCESS"/"FAILURE" are terminal.
+                // For terminal responses the outer outcome string lies (it says "SUCCESS" even on denial);
+                // authn_evaluation.is_allowed is the real verdict.
+                if (string.Equals(response.Result.Outcome, "STATUS", StringComparison.OrdinalIgnoreCase))
                 {
-                    case DuoStatus.Success:
-                        return true;
-                    case DuoStatus.Error:
-                        return false;
+                    await Util.UpdateUi(DuoStatus.Info, response.Result.Reason ?? "", ui, cancellationToken).ConfigureAwait(false);
+                    continue;
                 }
+
+                var isAllowed = response.Result.AuthResult?.AuthnEvaluation?.IsAllowed ?? false;
+                if (isAllowed)
+                {
+                    await Util.UpdateUi(DuoStatus.Success, "SUCCESS", ui, cancellationToken).ConfigureAwait(false);
+                    return true;
+                }
+
+                await Util.UpdateUi(
+                        DuoStatus.Error,
+                        response.Result.Reason.IsNullOrEmpty() ? "Denied" : response.Result.Reason,
+                        ui,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                return false;
             }
 
             throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
