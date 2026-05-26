@@ -512,7 +512,7 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
-    public async Task SubmitFactorAndWaitForResult_returns_null_when_poll_fails()
+    public async Task SubmitInteractiveFactorAndWaitForResult_returns_null_when_poll_fails()
     {
         // Arrange
         var ui = new TestDuoUi();
@@ -527,7 +527,7 @@ public class DuoV4Test : TestBase
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, ui, rest, null, CancellationToken.None);
+        var result = await DuoV4.SubmitInteractiveFactorAndWaitForResult("auth", choice, ui, rest, null, CancellationToken.None);
 
         // Assert
         result.ShouldBeNull();
@@ -536,7 +536,7 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
-    public async Task SubmitFactorAndWaitForResult_fetches_result_after_success()
+    public async Task SubmitInteractiveFactorAndWaitForResult_fetches_result_after_success()
     {
         // Arrange
         var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Push]), DuoFactor.Push, false);
@@ -562,7 +562,7 @@ public class DuoV4Test : TestBase
         var bareRest = new RestClient(flow);
 
         // Act
-        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, new TestDuoUi(), rest, bareRest, CancellationToken.None);
+        var result = await DuoV4.SubmitInteractiveFactorAndWaitForResult("auth", choice, new TestDuoUi(), rest, bareRest, CancellationToken.None);
 
         // Assert
         result.ShouldNotBeNull();

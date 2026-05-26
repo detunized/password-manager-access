@@ -135,75 +135,127 @@ namespace PasswordManagerAccess.Duo
                     }
 
                     var choice = factorResult.AsT0;
-                    if (choice.Factor == DuoFactor.SendPasscodesBySms)
+                    var result = await AuthenticateChoice(choice, keys.AuthKey, ui, rest, bareRest, cancellationToken).ConfigureAwait(false);
+                    switch (result.Value)
                     {
-                        await SendSmsCode(keys.AuthKey, choice, rest, cancellationToken).ConfigureAwait(false);
-
-                        var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
-                        switch (passcodeResult.Value)
-                        {
-                            case DuoPasscode p:
-                                if (!await SubmitSmsCode(keys.AuthKey, choice, p.Passcode, ui, rest, cancellationToken).ConfigureAwait(false))
-                                    continue;
-
-                                var smsCodeState = await FetchResult(keys.AuthKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
-                                return new DuoResult(smsCodeState.Code, smsCodeState.State, choice.RememberMe);
-                            case DuoCancelled cancelled:
-                                return cancelled;
-                        }
+                        case RetryChoice:
+                            continue;
+                        case DuoCancelled cancelled:
+                            return cancelled;
+                        case CodeState codeState:
+                            return new DuoResult(codeState.Code, codeState.State, choice.RememberMe);
+                        default:
+                            throw Util.MakeInvalidResponseError($"unexpected Duo choice result: {result.Value}");
                     }
-
-                    if (choice.Device.Id == HardtokenDeviceId)
-                    {
-                        var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
-                        switch (passcodeResult.Value)
-                        {
-                            case DuoPasscode p:
-                                if (!await SubmitHardtokenCode(keys.AuthKey, p.Passcode, ui, rest, cancellationToken).ConfigureAwait(false))
-                                    continue;
-
-                                var tokenCodeState = await FetchResult(keys.AuthKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
-                                return new DuoResult(tokenCodeState.Code, tokenCodeState.State, choice.RememberMe);
-                            case DuoCancelled cancelled:
-                                return cancelled;
-                        }
-                    }
-
-                    if (choice.Factor == DuoFactor.Passcode)
-                    {
-                        var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
-                        switch (passcodeResult.Value)
-                        {
-                            case DuoPasscode p:
-                                if (!await SubmitMobileOtpCode(keys.AuthKey, p.Passcode, ui, rest, cancellationToken).ConfigureAwait(false))
-                                    continue;
-
-                                var otpCodeState = await FetchResult(keys.AuthKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
-                                return new DuoResult(otpCodeState.Code, otpCodeState.State, choice.RememberMe);
-                            case DuoCancelled cancelled:
-                                return cancelled;
-                        }
-                    }
-
-                    var maybeResult = await SubmitFactorAndWaitForResult(keys.AuthKey, choice, ui, rest, bareRest, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (maybeResult == null)
-                    {
-                        // Duo's own UI treats a declined call as terminal (shows "Try again" but doesn't auto-retry),
-                        // so don't loop back into ChooseDuoFactor and dial the user again.
-                        if (choice.Factor == DuoFactor.Call)
-                            return new DuoCancelled("Phone call declined");
-                        continue;
-                    }
-
-                    var result = maybeResult.Value;
-                    return new DuoResult(result.Code, result.State, choice.RememberMe);
                 }
             }
             finally
             {
                 await ui.DuoDone(cancellationToken).ConfigureAwait(false);
             }
+        }
+
+        private readonly record struct RetryChoice;
+
+        private static async Task<OneOf<CodeState, RetryChoice, DuoCancelled>> AuthenticateChoice(
+            DuoChoice choice,
+            string authKey,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            RestClient bareRest,
+            CancellationToken cancellationToken
+        )
+        {
+            if (choice.Factor == DuoFactor.SendPasscodesBySms)
+            {
+                await SendSmsCode(authKey, choice, rest, cancellationToken).ConfigureAwait(false);
+
+                return await SubmitPasscodeChoice(
+                        choice,
+                        authKey,
+                        ui,
+                        rest,
+                        bareRest,
+                        cancellationToken,
+                        code => SubmitSmsCode(authKey, choice, code, ui, rest, cancellationToken)
+                    )
+                    .ConfigureAwait(false);
+            }
+
+            if (IsHardtoken(choice))
+                return await SubmitPasscodeChoice(
+                        choice,
+                        authKey,
+                        ui,
+                        rest,
+                        bareRest,
+                        cancellationToken,
+                        code => SubmitHardtokenCode(authKey, code, ui, rest, cancellationToken)
+                    )
+                    .ConfigureAwait(false);
+
+            if (choice.Factor == DuoFactor.Passcode)
+                return await SubmitPasscodeChoice(
+                        choice,
+                        authKey,
+                        ui,
+                        rest,
+                        bareRest,
+                        cancellationToken,
+                        code => SubmitMobileOtpCode(authKey, code, ui, rest, cancellationToken)
+                    )
+                    .ConfigureAwait(false);
+
+            return await SubmitPollingChoice(choice, authKey, ui, rest, bareRest, cancellationToken).ConfigureAwait(false);
+        }
+
+        private static async Task<OneOf<CodeState, RetryChoice, DuoCancelled>> SubmitPasscodeChoice(
+            DuoChoice choice,
+            string authKey,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            RestClient bareRest,
+            CancellationToken cancellationToken,
+            Func<string, Task<bool>> submitCode
+        )
+        {
+            var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
+            switch (passcodeResult.Value)
+            {
+                case DuoPasscode p:
+                    if (!await submitCode(p.Passcode).ConfigureAwait(false))
+                        return new RetryChoice();
+
+                    var codeState = await FetchResult(authKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
+                    return codeState;
+                case DuoCancelled cancelled:
+                    return cancelled;
+            }
+
+            throw Util.MakeInvalidResponseError("unexpected Duo passcode result");
+        }
+
+        private static async Task<OneOf<CodeState, RetryChoice, DuoCancelled>> SubmitPollingChoice(
+            DuoChoice choice,
+            string authKey,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            RestClient bareRest,
+            CancellationToken cancellationToken
+        )
+        {
+            var result = await SubmitInteractiveFactorAndWaitForResult(authKey, choice, ui, rest, bareRest, cancellationToken).ConfigureAwait(false);
+            if (result == null)
+            {
+                // Duo's own UI treats a declined call as terminal (shows "Try again" but doesn't auto-retry),
+                // so don't loop back into ChooseDuoFactor and dial the user again.
+                if (choice.Factor == DuoFactor.Call)
+                    return new DuoCancelled("Phone call declined");
+
+                return new RetryChoice();
+            }
+
+            return result.Value;
         }
 
         internal static async Task<DuoDevice[]> GetDevices(
@@ -387,7 +439,7 @@ namespace PasswordManagerAccess.Duo
             return isAllowed;
         }
 
-        internal static async Task<CodeState?> SubmitFactorAndWaitForResult(
+        internal static async Task<CodeState?> SubmitInteractiveFactorAndWaitForResult(
             string authKey,
             DuoChoice choice,
             IDuoAsyncUi ui,
@@ -606,6 +658,8 @@ namespace PasswordManagerAccess.Duo
                 _ => throw Util.MakeInvalidResponseError($"unsupported Duo factor: {factor}"),
             };
         }
+
+        private static bool IsHardtoken(DuoChoice choice) => choice.Device.Id == HardtokenDeviceId;
 
         internal static IEnumerable<string> GetDeviceKeys(R.PromptFactor factor)
         {
