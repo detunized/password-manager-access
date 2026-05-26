@@ -153,6 +153,22 @@ namespace PasswordManagerAccess.Duo
                         }
                     }
 
+                    if (choice.Device.Id == HardtokenDeviceId)
+                    {
+                        var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
+                        switch (passcodeResult.Value)
+                        {
+                            case DuoPasscode p:
+                                if (!await SubmitHardtokenCode(keys.AuthKey, p.Passcode, ui, rest, cancellationToken).ConfigureAwait(false))
+                                    continue;
+
+                                var tokenCodeState = await FetchResult(keys.AuthKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
+                                return new DuoResult(tokenCodeState.Code, tokenCodeState.State, choice.RememberMe);
+                            case DuoCancelled cancelled:
+                                return cancelled;
+                        }
+                    }
+
                     var passcode = "";
                     if (choice.Factor == DuoFactor.Passcode)
                     {
@@ -271,19 +287,38 @@ namespace PasswordManagerAccess.Duo
             CancellationToken cancellationToken
         )
         {
-            var parameters = new Dictionary<string, object> { ["authkey"] = authKey };
-            if (choice.Device.Id != HardtokenDeviceId)
-                parameters["pkey"] = choice.Device.Id;
+            var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["pkey"] = choice.Device.Id };
             if (!passcode.IsNullOrEmpty())
                 parameters["passcode"] = passcode;
 
             // Phone call posts to /auth/factors/phone_call directly; other factors take the /auth suffix.
-            var slug = GetFactorSlug(choice);
+            var slug = GetFactorEndpoint(choice.Factor);
             var endpoint = choice.Factor == DuoFactor.Call ? $"auth/factors/{slug}" : $"auth/factors/{slug}/auth";
 
             var submit = await PostPromptResponse<R.FactorSubmit>(rest, endpoint, parameters, cancellationToken).ConfigureAwait(false);
 
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
+        }
+
+        // Hardtoken submission is single-shot: POST to /auth/factors/hardtoken with the typed code,
+        // no pkey (the token isn't device-bound), no poll afterwards. Response is the standard
+        // AuthResult shape — authn_evaluation.is_allowed is the verdict.
+        internal static async Task<bool> SubmitHardtokenCode(
+            string authKey,
+            string code,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["hardtoken_code"] = code };
+            var response = await PostPromptResponse<R.AuthResult>(rest, "auth/factors/hardtoken", parameters, cancellationToken)
+                .ConfigureAwait(false);
+
+            var isAllowed = response.AuthnEvaluation?.IsAllowed ?? false;
+            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, isAllowed ? "SUCCESS" : "Invalid code", ui, cancellationToken)
+                .ConfigureAwait(false);
+            return isAllowed;
         }
 
         internal static async Task SendSmsCode(string authKey, DuoChoice choice, RestClient rest, CancellationToken cancellationToken)
@@ -368,7 +403,8 @@ namespace PasswordManagerAccess.Duo
                 return await PollPhoneCallForResult(authKey, transactionId, ui, rest, cancellationToken).ConfigureAwait(false);
 
             const int maxPollAttempts = 100;
-            var endpoint = $"auth/factors/{GetFactorSlug(choice)}/status?authkey={authKey.EncodeUriData()}&push_txid={transactionId.EncodeUriData()}";
+            var endpoint =
+                $"auth/factors/{GetFactorEndpoint(choice.Factor)}/status?authkey={authKey.EncodeUriData()}&push_txid={transactionId.EncodeUriData()}";
 
             for (var i = 0; i < maxPollAttempts; i += 1)
             {
@@ -552,9 +588,6 @@ namespace PasswordManagerAccess.Duo
                 _ => throw Util.MakeInvalidResponseError($"unsupported Duo factor: {factor}"),
             };
         }
-
-        internal static string GetFactorSlug(DuoChoice choice) =>
-            choice.Device.Id == HardtokenDeviceId ? "hardtoken" : GetFactorEndpoint(choice.Factor);
 
         internal static IEnumerable<string> GetDeviceKeys(R.PromptFactor factor)
         {

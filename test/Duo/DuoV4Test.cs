@@ -345,21 +345,45 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
-    public async Task SubmitFactor_posts_hardtoken_passcode_without_pkey()
+    public async Task SubmitHardtokenCode_returns_true_when_authn_is_allowed()
     {
         // Arrange
-        var choice = new DuoChoice(new DuoDevice("hardtoken", "Hardware token", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
+        var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Post("""{"stat":"OK","response":{"txid":"tx-id"}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken/auth")
-            .ExpectContent("\"authkey\":\"auth\"", "\"passcode\":\"654321\"")
+            .Post(
+                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"auth_method_type":"hardtoken","status_enum":5},"authz_evaluation":{"is_allowed":true}}}"""
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken")
+            .ExpectContent("\"authkey\":\"auth\"", "\"hardtoken_code\":\"539898\"")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var txid = await DuoV4.SubmitFactor("auth", choice, "654321", rest, CancellationToken.None);
+        var result = await DuoV4.SubmitHardtokenCode("auth", "539898", ui, rest, CancellationToken.None);
 
         // Assert
-        txid.ShouldBe("tx-id");
+        result.ShouldBeTrue();
+        ui.Status.ShouldBe(DuoStatus.Success);
+    }
+
+    [Fact]
+    public async Task SubmitHardtokenCode_returns_false_when_code_is_invalid()
+    {
+        // Arrange: real wire shape for an invalid hardtoken code — 200 OK, is_allowed=false.
+        var ui = new TestDuoUi();
+        var rest = new RestFlow()
+            .Post(
+                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"auth_method_type":"hardtoken","status_enum":11},"authz_evaluation":{"is_allowed":true}}}"""
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.SubmitHardtokenCode("auth", "123456", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeFalse();
+        ui.Status.ShouldBe(DuoStatus.Error);
+        ui.Text.ShouldBe("Invalid code");
     }
 
     [Fact]
@@ -421,25 +445,6 @@ public class DuoV4Test : TestBase
         result.ShouldBeFalse();
         ui.Status.ShouldBe(DuoStatus.Error);
         ui.Text.ShouldBe("Denied");
-    }
-
-    [Fact]
-    public async Task PollForResultUrl_uses_hardtoken_slug_for_hardtoken_choice()
-    {
-        // Arrange
-        var choice = new DuoChoice(new DuoDevice("hardtoken", "Hardware token", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
-        var rest = new RestFlow()
-            .Get(
-                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}}"""
-            )
-            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken/status", "authkey=auth", "push_txid=tx-id")
-            .ToRestClient("https://api.duo.test/prompt/sid/");
-
-        // Act
-        var result = await DuoV4.PollForResultUrl("auth", choice, "tx-id", new TestDuoUi(), rest, CancellationToken.None);
-
-        // Assert
-        result.ShouldBeTrue();
     }
 
     [Fact]
