@@ -169,21 +169,23 @@ namespace PasswordManagerAccess.Duo
                         }
                     }
 
-                    var passcode = "";
                     if (choice.Factor == DuoFactor.Passcode)
                     {
                         var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
                         switch (passcodeResult.Value)
                         {
                             case DuoPasscode p:
-                                passcode = p.Passcode;
-                                break;
+                                if (!await SubmitMobileOtpCode(keys.AuthKey, p.Passcode, ui, rest, cancellationToken).ConfigureAwait(false))
+                                    continue;
+
+                                var otpCodeState = await FetchResult(keys.AuthKey, rest, bareRest, cancellationToken).ConfigureAwait(false);
+                                return new DuoResult(otpCodeState.Code, otpCodeState.State, choice.RememberMe);
                             case DuoCancelled cancelled:
                                 return cancelled;
                         }
                     }
 
-                    var maybeResult = await SubmitFactorAndWaitForResult(keys.AuthKey, choice, passcode, ui, rest, bareRest, cancellationToken)
+                    var maybeResult = await SubmitFactorAndWaitForResult(keys.AuthKey, choice, ui, rest, bareRest, cancellationToken)
                         .ConfigureAwait(false);
                     if (maybeResult == null)
                     {
@@ -279,25 +281,40 @@ namespace PasswordManagerAccess.Duo
             throw Util.MakeSpecializedError(response);
         }
 
-        internal static async Task<string> SubmitFactor(
-            string authKey,
-            DuoChoice choice,
-            string passcode,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
+        // Used only for factors that follow the "submit → poll" pattern (push and phone call).
+        // The single-shot factors (mobile_otp, hardtoken, sms_otp) have their own submit helpers
+        // that return the verdict directly, without involving SubmitFactor or PollForResultUrl.
+        internal static async Task<string> SubmitFactor(string authKey, DuoChoice choice, RestClient rest, CancellationToken cancellationToken)
         {
             var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["pkey"] = choice.Device.Id };
-            if (!passcode.IsNullOrEmpty())
-                parameters["passcode"] = passcode;
 
-            // Phone call posts to /auth/factors/phone_call directly; other factors take the /auth suffix.
+            // Phone call posts to /auth/factors/phone_call directly; push takes the /auth suffix.
             var slug = GetFactorEndpoint(choice.Factor);
             var endpoint = choice.Factor == DuoFactor.Call ? $"auth/factors/{slug}" : $"auth/factors/{slug}/auth";
 
             var submit = await PostPromptResponse<R.FactorSubmit>(rest, endpoint, parameters, cancellationToken).ConfigureAwait(false);
 
             return submit.PushTransactionId ?? submit.TransactionId ?? "";
+        }
+
+        // Mobile OTP submission is single-shot: POST to /auth/factors/mobile_otp with the Duo Mobile
+        // passcode (and no pkey — Duo doesn't tie a Duo Mobile code to a specific enrolled phone).
+        internal static async Task<bool> SubmitMobileOtpCode(
+            string authKey,
+            string code,
+            IDuoAsyncUi ui,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
+        {
+            var parameters = new Dictionary<string, object> { ["authkey"] = authKey, ["mobile_otp"] = code };
+            var response = await PostPromptResponse<R.AuthResult>(rest, "auth/factors/mobile_otp", parameters, cancellationToken)
+                .ConfigureAwait(false);
+
+            var isAllowed = response.AuthnEvaluation?.IsAllowed ?? false;
+            var label = AuthStatusLabel(response.AuthnEvaluation?.StatusEnum ?? 0);
+            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, label, ui, cancellationToken).ConfigureAwait(false);
+            return isAllowed;
         }
 
         // Hardtoken submission is single-shot: POST to /auth/factors/hardtoken with the typed code,
@@ -373,14 +390,13 @@ namespace PasswordManagerAccess.Duo
         internal static async Task<CodeState?> SubmitFactorAndWaitForResult(
             string authKey,
             DuoChoice choice,
-            string passcode,
             IDuoAsyncUi ui,
             RestClient rest,
             RestClient bareRest,
             CancellationToken cancellationToken
         )
         {
-            var transactionId = await SubmitFactor(authKey, choice, passcode, rest, cancellationToken).ConfigureAwait(false);
+            var transactionId = await SubmitFactor(authKey, choice, rest, cancellationToken).ConfigureAwait(false);
             if (transactionId.IsNullOrEmpty())
                 throw Util.MakeInvalidResponseError("transaction ID (txid) is expected but wasn't found");
 

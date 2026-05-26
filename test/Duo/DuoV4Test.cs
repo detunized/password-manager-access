@@ -309,21 +309,45 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
-    public async Task SubmitFactor_posts_prompt_factor_auth()
+    public async Task SubmitMobileOtpCode_returns_true_when_authn_is_allowed()
     {
         // Arrange
-        var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Passcode]), DuoFactor.Passcode, false);
+        var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Post("""{"stat":"OK","response":{"txid":"tx-id"}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp/auth")
-            .ExpectContent("\"authkey\":\"auth key\"", "\"pkey\":\"phone-key\"", "\"passcode\":\"123456\"")
+            .Post(
+                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"auth_method_type":"mobile_otp","status_enum":5},"authz_evaluation":{"is_allowed":true}}}"""
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp")
+            .ExpectContent("\"authkey\":\"auth\"", "\"mobile_otp\":\"922559\"")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var txid = await DuoV4.SubmitFactor("auth key", choice, "123456", rest, CancellationToken.None);
+        var result = await DuoV4.SubmitMobileOtpCode("auth", "922559", ui, rest, CancellationToken.None);
 
         // Assert
-        txid.ShouldBe("tx-id");
+        result.ShouldBeTrue();
+        ui.Status.ShouldBe(DuoStatus.Success);
+    }
+
+    [Fact]
+    public async Task SubmitMobileOtpCode_returns_false_when_code_is_invalid()
+    {
+        // Arrange: real wire shape for an invalid Duo Mobile passcode.
+        var ui = new TestDuoUi();
+        var rest = new RestFlow()
+            .Post(
+                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"auth_method_type":"mobile_otp","status_enum":11},"authz_evaluation":{"is_allowed":true}}}"""
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp")
+            .ToRestClient("https://api.duo.test/prompt/sid/");
+
+        // Act
+        var result = await DuoV4.SubmitMobileOtpCode("auth", "123456", ui, rest, CancellationToken.None);
+
+        // Assert
+        result.ShouldBeFalse();
+        ui.Status.ShouldBe(DuoStatus.Error);
+        ui.Text.ShouldBe("Incorrect passcode");
     }
 
     [Fact]
@@ -338,7 +362,7 @@ public class DuoV4Test : TestBase
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var txid = await DuoV4.SubmitFactor("auth", choice, "", rest, CancellationToken.None);
+        var txid = await DuoV4.SubmitFactor("auth", choice, rest, CancellationToken.None);
 
         // Assert
         txid.ShouldBe("push-tx-id");
@@ -398,7 +422,7 @@ public class DuoV4Test : TestBase
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var txid = await DuoV4.SubmitFactor("auth", choice, "", rest, CancellationToken.None);
+        var txid = await DuoV4.SubmitFactor("auth", choice, rest, CancellationToken.None);
 
         // Assert
         txid.ShouldBe("call-tx-id");
@@ -503,7 +527,7 @@ public class DuoV4Test : TestBase
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
         // Act
-        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, "", ui, rest, null, CancellationToken.None);
+        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, ui, rest, null, CancellationToken.None);
 
         // Assert
         result.ShouldBeNull();
@@ -538,7 +562,7 @@ public class DuoV4Test : TestBase
         var bareRest = new RestClient(flow);
 
         // Act
-        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, "", new TestDuoUi(), rest, bareRest, CancellationToken.None);
+        var result = await DuoV4.SubmitFactorAndWaitForResult("auth", choice, new TestDuoUi(), rest, bareRest, CancellationToken.None);
 
         // Assert
         result.ShouldNotBeNull();
