@@ -109,6 +109,11 @@ namespace PasswordManagerAccess.Duo.ResponseV4
         [JsonProperty("reason")]
         public string Reason;
 
+        // Set on intermediate polls (e.g. 13 = push sent). Terminal polls put the verdict's status
+        // inside auth_result.authn_evaluation.status_enum instead.
+        [JsonProperty("status_enum")]
+        public int StatusEnum;
+
         // Present on the terminal poll response. The outer Outcome is "SUCCESS" even when the user
         // denied; the actual verdict lives in authn_evaluation.is_allowed inside auth_result.
         [JsonProperty("auth_result")]
@@ -141,6 +146,9 @@ namespace PasswordManagerAccess.Duo.ResponseV4
     {
         [JsonProperty("is_allowed")]
         public bool IsAllowed;
+
+        [JsonProperty("status_enum")]
+        public int StatusEnum;
     }
 
     public class FinalizeAuth

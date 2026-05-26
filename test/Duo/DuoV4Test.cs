@@ -383,7 +383,7 @@ public class DuoV4Test : TestBase
         // Assert
         result.ShouldBeFalse();
         ui.Status.ShouldBe(DuoStatus.Error);
-        ui.Text.ShouldBe("Invalid code");
+        ui.Text.ShouldBe("Incorrect passcode");
     }
 
     [Fact]
@@ -444,7 +444,7 @@ public class DuoV4Test : TestBase
         // Assert
         result.ShouldBeFalse();
         ui.Status.ShouldBe(DuoStatus.Error);
-        ui.Text.ShouldBe("Denied");
+        ui.Text.ShouldBe("No keys pressed");
     }
 
     [Fact]
@@ -484,7 +484,7 @@ public class DuoV4Test : TestBase
         // Assert
         result.ShouldBeFalse();
         ui.Status.ShouldBe(DuoStatus.Error);
-        ui.Text.ShouldBe("Invalid code");
+        ui.Text.ShouldBe("Incorrect passcode");
     }
 
     [Fact]
@@ -496,7 +496,9 @@ public class DuoV4Test : TestBase
         var rest = new RestFlow()
             .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
-            .Get("""{"stat":"OK","response":{"result":{"result":"FAILURE","reason":"Denied"}}}""")
+            .Get(
+                """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":false,"status_enum":6}}}}}"""
+            )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
@@ -506,7 +508,7 @@ public class DuoV4Test : TestBase
         // Assert
         result.ShouldBeNull();
         ui.Status.ShouldBe(DuoStatus.Error);
-        ui.Text.ShouldBe("Denied");
+        ui.Text.ShouldBe("Login request denied");
     }
 
     [Fact]
@@ -582,7 +584,7 @@ public class DuoV4Test : TestBase
         // Assert
         result.ShouldBeFalse();
         ui.Status.ShouldBe(DuoStatus.Error);
-        ui.Text.ShouldBe("Denied");
+        ui.Text.ShouldBe("Login request denied");
     }
 
     [Fact]

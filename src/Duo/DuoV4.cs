@@ -316,8 +316,8 @@ namespace PasswordManagerAccess.Duo
                 .ConfigureAwait(false);
 
             var isAllowed = response.AuthnEvaluation?.IsAllowed ?? false;
-            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, isAllowed ? "SUCCESS" : "Invalid code", ui, cancellationToken)
-                .ConfigureAwait(false);
+            var label = AuthStatusLabel(response.AuthnEvaluation?.StatusEnum ?? 0);
+            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, label, ui, cancellationToken).ConfigureAwait(false);
             return isAllowed;
         }
 
@@ -365,8 +365,8 @@ namespace PasswordManagerAccess.Duo
                 .ConfigureAwait(false);
 
             var isAllowed = response.AuthnEvaluation?.IsAllowed ?? false;
-            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, isAllowed ? "SUCCESS" : "Invalid code", ui, cancellationToken)
-                .ConfigureAwait(false);
+            var label = AuthStatusLabel(response.AuthnEvaluation?.StatusEnum ?? 0);
+            await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, label, ui, cancellationToken).ConfigureAwait(false);
             return isAllowed;
         }
 
@@ -417,25 +417,15 @@ namespace PasswordManagerAccess.Duo
                 // authn_evaluation.is_allowed is the real verdict.
                 if (string.Equals(response.Result.Outcome, "STATUS", StringComparison.OrdinalIgnoreCase))
                 {
-                    await Util.UpdateUi(DuoStatus.Info, response.Result.Reason ?? "", ui, cancellationToken).ConfigureAwait(false);
+                    await Util.UpdateUi(DuoStatus.Info, AuthStatusLabel(response.Result.StatusEnum), ui, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
-                var isAllowed = response.Result.AuthResult?.AuthnEvaluation?.IsAllowed ?? false;
-                if (isAllowed)
-                {
-                    await Util.UpdateUi(DuoStatus.Success, "SUCCESS", ui, cancellationToken).ConfigureAwait(false);
-                    return true;
-                }
-
-                await Util.UpdateUi(
-                        DuoStatus.Error,
-                        response.Result.Reason.IsNullOrEmpty() ? "Denied" : response.Result.Reason,
-                        ui,
-                        cancellationToken
-                    )
+                var verdict = response.Result.AuthResult?.AuthnEvaluation;
+                var isAllowed = verdict?.IsAllowed ?? false;
+                await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, AuthStatusLabel(verdict?.StatusEnum ?? 0), ui, cancellationToken)
                     .ConfigureAwait(false);
-                return false;
+                return isAllowed;
             }
 
             throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
@@ -462,19 +452,15 @@ namespace PasswordManagerAccess.Duo
 
                 if (outcome.Equals("STATUS", StringComparison.OrdinalIgnoreCase))
                 {
-                    await Util.UpdateUi(DuoStatus.Info, "Calling...", ui, cancellationToken).ConfigureAwait(false);
+                    await Util.UpdateUi(DuoStatus.Info, AuthStatusLabel(response.StatusEnum), ui, cancellationToken).ConfigureAwait(false);
                     continue;
                 }
 
-                var isAllowed = response.AuthResult?.AuthnEvaluation?.IsAllowed ?? false;
-                if (isAllowed)
-                {
-                    await Util.UpdateUi(DuoStatus.Success, "SUCCESS", ui, cancellationToken).ConfigureAwait(false);
-                    return true;
-                }
-
-                await Util.UpdateUi(DuoStatus.Error, "Denied", ui, cancellationToken).ConfigureAwait(false);
-                return false;
+                var verdict = response.AuthResult?.AuthnEvaluation;
+                var isAllowed = verdict?.IsAllowed ?? false;
+                await Util.UpdateUi(isAllowed ? DuoStatus.Success : DuoStatus.Error, AuthStatusLabel(verdict?.StatusEnum ?? 0), ui, cancellationToken)
+                    .ConfigureAwait(false);
+                return isAllowed;
             }
 
             throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
@@ -576,6 +562,22 @@ namespace PasswordManagerAccess.Duo
 
             return (status, response.Reason ?? "");
         }
+
+        // Subset of Duo's AuthStatusMsgSlim enum covering the status_enum values we encounter on the wire.
+        // See entrypoints/auth.js in the Universal Prompt bundle for the full table.
+        internal static string AuthStatusLabel(int statusEnum) =>
+            statusEnum switch
+            {
+                1 => "Calling",
+                2 => "Dialing",
+                4 => "Answered",
+                5 => "Authenticated",
+                6 => "Login request denied",
+                9 => "No keys pressed",
+                11 => "Incorrect passcode",
+                13 => "Push sent",
+                _ => "",
+            };
 
         internal static string GetFactorEndpoint(DuoFactor factor)
         {
