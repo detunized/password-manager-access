@@ -120,9 +120,10 @@ namespace PasswordManagerAccess.Duo
             if (devices.Length == 0)
                 throw Util.MakeInvalidResponseError("no devices are registered for authentication");
 
+            const int maxAttempts = 3;
             try
             {
-                while (true)
+                for (var attempt = 0; attempt < maxAttempts; attempt += 1)
                 {
                     var factorResult = await ui.ChooseDuoFactor(devices, otherMethods, cancellationToken).ConfigureAwait(false);
 
@@ -148,6 +149,8 @@ namespace PasswordManagerAccess.Duo
                             throw Util.MakeInvalidResponseError($"unexpected Duo choice result: {result.Value}");
                     }
                 }
+
+                return new DuoCancelled($"Duo: too many failed attempts ({maxAttempts})");
             }
             finally
             {

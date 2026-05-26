@@ -241,6 +241,62 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
+    public async Task AuthenticateAsync_returns_cancelled_after_three_failed_attempts()
+    {
+        // Arrange: user keeps entering an invalid Duo Mobile passcode. After 3 attempts the library
+        // gives up and returns DuoCancelled instead of looping forever.
+        var ui = new TestDuoUi
+        {
+            Choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Passcode]), DuoFactor.Passcode, false),
+            Passcode = "0000000",
+        };
+        var deniedResponse =
+            """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"status_enum":11},"authz_evaluation":{"is_allowed":true}}}""";
+        var flow = new RestFlow()
+            .Get(
+                """<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth"></div>""",
+                cookies: new Dictionary<string, string> { ["duo"] = "cookie" },
+                responseUrl: "https://api.duo.test/prompt/sid?authkey=auth"
+            )
+            .ExpectUrl("https://start.test/auth")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload")
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization")
+            .Get(
+                """
+                {
+                    "stat": "OK",
+                    "response": {
+                        "available_unified_auth_factors": {
+                            "factors": [
+                                { "factor_type": "mobile_otp", "pkeys": ["phone-key"] },
+                                { "factor_type": "push", "device_info": { "pkey": "phone-key", "name": "iPhone" } }
+                            ]
+                        }
+                    }
+                }
+                """
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation")
+            .Post(deniedResponse)
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp")
+            .Post(deniedResponse)
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp")
+            .Post(deniedResponse)
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp");
+        // Three POSTs, no more — any fourth would fail the RestFlow with "no expectation."
+
+        // Act
+        var result = await DuoV4.AuthenticateAsync("https://start.test/auth", [], ui, flow, null, CancellationToken.None);
+
+        // Assert
+        result.IsT2.ShouldBeTrue();
+        result.AsT2.Reason.ShouldBe("Duo: too many failed attempts (3)");
+        ui.Done.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AuthenticateAsync_submits_sms_code_to_sms_endpoint()
     {
         // Arrange
