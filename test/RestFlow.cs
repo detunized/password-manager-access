@@ -386,6 +386,15 @@ namespace PasswordManagerAccess.Test
             allocatedResult.Cookies = r.Cookies;
             allocatedResult.RequestUri = r.ResponseUrl == null ? uri : new Uri(r.ResponseUrl);
 
+            // Mirror RestTransport: when a 3xx Location points at a non-http(s) scheme like onepassword://,
+            // surface the deep link via RequestUri so callers see the same final URI they would in production.
+            if ((int)r.Status / 100 == 3 && r.Headers != null && r.Headers.TryGetValue("Location", out var location))
+            {
+                var redirectUri = new Uri(allocatedResult.RequestUri, location);
+                if (redirectUri.Scheme is not "http" and not "https")
+                    allocatedResult.RequestUri = redirectUri;
+            }
+
             switch (allocatedResult)
             {
                 case RestResponse<string> text:
