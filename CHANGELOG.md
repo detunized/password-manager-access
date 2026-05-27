@@ -1,5 +1,10 @@
 # Changelog
 
+## 33.5.0
+  - Duo: added support for the newer Universal Prompt experience used by some providers, including push, phone call, Duo Mobile passcodes, SMS passcodes, and hardware tokens
+  - 1Password: fixed Duo Universal Prompt logins that failed when Duo redirected back through a
+    `onepassword://` deep link
+
 ## 33.4.3
   - LastPass: added support for SSO tenants with PKCE disabled (implicit OIDC flow), which
     previously caused the login to crash
