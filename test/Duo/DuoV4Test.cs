@@ -250,8 +250,7 @@ public class DuoV4Test : TestBase
             Choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.Passcode]), DuoFactor.Passcode, false),
             Passcode = "0000000",
         };
-        var deniedResponse =
-            """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"status_enum":11},"authz_evaluation":{"is_allowed":true}}}""";
+        var deniedResponse = """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"status_enum":11}}}""";
         var flow = new RestFlow()
             .Get(
                 """<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth"></div>""",
@@ -342,7 +341,7 @@ public class DuoV4Test : TestBase
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/poll", "authkey=auth", "txid=send-sms-tx-id")
-            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"status_enum":5},"authz_evaluation":{"is_allowed":true}}}""")
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"", "\"code\":\"1234567\"")
             .Post("""{"stat":"OK","response":{}}""")
@@ -370,9 +369,7 @@ public class DuoV4Test : TestBase
         // Arrange
         var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Post(
-                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"auth_method_type":"mobile_otp","status_enum":5},"authz_evaluation":{"is_allowed":true}}}"""
-            )
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"auth_method_type":"mobile_otp","status_enum":5}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp")
             .ExpectContent("\"authkey\":\"auth\"", "\"mobile_otp\":\"922559\"")
             .ToRestClient("https://api.duo.test/prompt/sid/");
@@ -391,9 +388,7 @@ public class DuoV4Test : TestBase
         // Arrange: real wire shape for an invalid Duo Mobile passcode.
         var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Post(
-                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"auth_method_type":"mobile_otp","status_enum":11},"authz_evaluation":{"is_allowed":true}}}"""
-            )
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"auth_method_type":"mobile_otp","status_enum":11}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/mobile_otp")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
@@ -430,9 +425,7 @@ public class DuoV4Test : TestBase
         // Arrange
         var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Post(
-                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"auth_method_type":"hardtoken","status_enum":5},"authz_evaluation":{"is_allowed":true}}}"""
-            )
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"auth_method_type":"hardtoken","status_enum":5}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken")
             .ExpectContent("\"authkey\":\"auth\"", "\"hardtoken_code\":\"539898\"")
             .ToRestClient("https://api.duo.test/prompt/sid/");
@@ -451,9 +444,7 @@ public class DuoV4Test : TestBase
         // Arrange: real wire shape for an invalid hardtoken code — 200 OK, is_allowed=false.
         var ui = new TestDuoUi();
         var rest = new RestFlow()
-            .Post(
-                """{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"auth_method_type":"hardtoken","status_enum":11},"authz_evaluation":{"is_allowed":true}}}"""
-            )
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"auth_method_type":"hardtoken","status_enum":11}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/hardtoken")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 
@@ -534,7 +525,7 @@ public class DuoV4Test : TestBase
         var ui = new TestDuoUi();
         var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.SendPasscodesBySms]), DuoFactor.SendPasscodesBySms, false);
         var rest = new RestFlow()
-            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"status_enum":5},"authz_evaluation":{"is_allowed":true}}}""")
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"", "\"code\":\"1234567\"")
             .ToRestClient("https://api.duo.test/prompt/sid/");
@@ -554,7 +545,7 @@ public class DuoV4Test : TestBase
         var ui = new TestDuoUi();
         var choice = new DuoChoice(new DuoDevice("phone-key", "iPhone", [DuoFactor.SendPasscodesBySms]), DuoFactor.SendPasscodesBySms, false);
         var rest = new RestFlow()
-            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"status_enum":11},"authz_evaluation":{"is_allowed":true}}}""")
+            .Post("""{"stat":"OK","response":{"authn_evaluation":{"is_allowed":false,"status_enum":11}}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/sms_otp/auth")
             .ToRestClient("https://api.duo.test/prompt/sid/");
 

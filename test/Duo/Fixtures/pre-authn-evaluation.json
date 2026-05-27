@@ -2,14 +2,6 @@
     "stat": "OK",
     "response": {
         "action": "auth",
-        "authz_evaluation": {
-            "blocks": [],
-            "device": {
-                "os": 18
-            },
-            "is_allowed": true,
-            "warns": []
-        },
         "available_unified_auth_factors": {
             "factors": [{
                 "factor_type": "push",
