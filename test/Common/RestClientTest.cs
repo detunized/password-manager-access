@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
 using Shouldly;
@@ -29,6 +30,45 @@ namespace PasswordManagerAccess.Test.Common
 
             Assert.Null(response.Data);
             Assert.False(response.IsSuccessful);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task MakeRequest_stops_at_non_http_redirect_and_surfaces_target_via_RequestUri(bool async)
+        {
+            // Arrange
+            const string deepLink = "myapp://done?code=42";
+            var rest = ServeRedirectChain(
+                ("https://example.com/start", HttpStatusCode.Found, "https://example.com/hop"),
+                ("https://example.com/hop", HttpStatusCode.Found, deepLink)
+            );
+
+            // Act
+            var response = async ? await rest.GetAsync("https://example.com/start", CancellationToken.None) : rest.Get("https://example.com/start");
+
+            // Assert
+            response.IsHttpRedirect.ShouldBeTrue();
+            response.HasError.ShouldBeFalse();
+            response.RequestUri.Scheme.ShouldBe("myapp");
+            response.RequestUri.Query.ShouldBe("?code=42");
+        }
+
+        [Fact]
+        public void MakeRequest_follows_http_redirects_to_final_2xx_response()
+        {
+            // Arrange
+            var rest = ServeRedirectChain(
+                ("https://example.com/start", HttpStatusCode.Found, "https://example.com/next"),
+                ("https://example.com/next", HttpStatusCode.OK, null)
+            );
+
+            // Act
+            var response = rest.Get("https://example.com/start");
+
+            // Assert
+            response.IsSuccessful.ShouldBeTrue();
+            response.RequestUri.AbsoluteUri.ShouldBe("https://example.com/next");
         }
 
         //
@@ -769,6 +809,30 @@ namespace PasswordManagerAccess.Test.Common
         internal static RestClient Fail(HttpStatusCode status, IReadOnlyDictionary<string, string> headers, string baseUrl = "")
         {
             return new RestClient(new RestTransport(RespondWith("", headers, status)), baseUrl);
+        }
+
+        // Each hop: (request URL, status to return, Location header to set — null for a terminal response).
+        internal static RestClient ServeRedirectChain(params (string Url, HttpStatusCode Status, string Location)[] hops)
+        {
+            SendAsyncType send = request =>
+            {
+                var url = request.RequestUri!.AbsoluteUri;
+                foreach (var hop in hops)
+                {
+                    if (hop.Url == url)
+                    {
+                        var headers = hop.Location == null ? RestClient.NoHeaders : new HttpHeaders { ["Location"] = hop.Location };
+                        var message = new HttpResponseMessage(hop.Status) { Content = new StringContent(""), RequestMessage = request };
+                        foreach (var h in headers)
+                            message.Headers.TryAddWithoutValidation(h.Key, h.Value);
+                        return Task.FromResult(message);
+                    }
+                }
+
+                throw new InvalidOperationException($"Unexpected request to '{url}'");
+            };
+
+            return new RestClient(new RestTransport(send));
         }
 
         private static SendAsyncType RespondWith(

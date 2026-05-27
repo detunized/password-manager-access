@@ -37,6 +37,9 @@ namespace PasswordManagerAccess.Common
         // On HTTP 2xx
         public bool IsHttpOk => (int)StatusCode / 100 == 2;
 
+        // On HTTP 3xx (redirect not followed by the transport, e.g. non-http(s) Location)
+        public bool IsHttpRedirect => (int)StatusCode / 100 == 3;
+
         // On HTTP other than 2xx, but not other exceptions
         public bool IsHttpError => !IsHttpOk && !HasError;
 
@@ -167,9 +170,16 @@ namespace PasswordManagerAccess.Common
                     // (see https://github.com/detunized/password-manager-access/issues/21)
                     var newUri = new Uri(uri, response.Headers.Location);
 
-                    // Redirect always does a GET with no content
-                    MakeRequest(newUri, HttpMethod.Get, null, headers, allCookies, maxRedirectCount - 1, allocatedResult);
-                    return;
+                    // Stop at non-http(s) Locations (e.g. custom-scheme deep links like onepassword://).
+                    // HttpClient would throw NotSupportedException; surface the URL via RequestUri instead.
+                    if (newUri.Scheme is "http" or "https")
+                    {
+                        // Redirect always does a GET with no content
+                        MakeRequest(newUri, HttpMethod.Get, null, headers, allCookies, maxRedirectCount - 1, allocatedResult);
+                        return;
+                    }
+
+                    allocatedResult.RequestUri = newUri;
                 }
 
                 // Set up the result
@@ -244,9 +254,16 @@ namespace PasswordManagerAccess.Common
                     // (see https://github.com/detunized/password-manager-access/issues/21)
                     var newUri = new Uri(uri, response.Headers.Location);
 
-                    // Redirect always does a GET with no content
-                    MakeRequest(newUri, HttpMethod.Get, null, headers, allCookies, maxRedirectCount - 1, allocatedResult);
-                    return;
+                    // Stop at non-http(s) Locations (e.g. custom-scheme deep links like onepassword://).
+                    // HttpClient would throw NotSupportedException; surface the URL via RequestUri instead.
+                    if (newUri.Scheme is "http" or "https")
+                    {
+                        // Redirect always does a GET with no content
+                        MakeRequest(newUri, HttpMethod.Get, null, headers, allCookies, maxRedirectCount - 1, allocatedResult);
+                        return;
+                    }
+
+                    allocatedResult.RequestUri = newUri;
                 }
 
                 // Set up the result
