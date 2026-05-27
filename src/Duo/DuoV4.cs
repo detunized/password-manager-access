@@ -541,25 +541,33 @@ namespace PasswordManagerAccess.Duo
         {
             try
             {
+                // 1. The browser sends this before finalize for a side effect only; we don't depend on the result
                 await rest.PostJsonAsync("auth/remember_me", new Dictionary<string, object> { ["authkey"] = authKey }, cancellationToken)
                     .ConfigureAwait(false);
             }
             catch
             {
-                // Non-fatal. The browser sends this before finalizing, but the final result is independent.
+                // Non-fatal
             }
 
-            var finalize = await GetPromptResponse<R.FinalizeAuth>(rest, $"auth/finalize_auth?authkey={authKey.EncodeUriData()}", cancellationToken)
+            // 2. Finalize the auth and fetch the URL that starts the redirect chain
+            var finalizeAuth = await GetPromptResponse<R.FinalizeAuth>(
+                    rest,
+                    $"auth/finalize_auth?authkey={authKey.EncodeUriData()}",
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
-            if (finalize.Url.IsNullOrEmpty())
+
+            if (finalizeAuth.Url.IsNullOrEmpty())
                 throw Util.MakeInvalidResponseError("finalize auth URL is expected but wasn't found");
 
-            var hop = await bareRest.GetAsync(finalize.Url, RestClient.NoHeaders, RestClient.NoCookies, 1, cancellationToken).ConfigureAwait(false);
-            if (hop.HasError)
-                throw Util.MakeSpecializedError(hop);
+            // 3. Walk the redirect chain. It terminates either at an https response or at a non-http(s) deep link
+            // like onepassword://; both carry the code and state in the URL.
+            var done = await bareRest.GetAsync(finalizeAuth.Url, cancellationToken).ConfigureAwait(false);
+            if (done.IsHttpOk || done.IsHttpRedirect)
+                return ExtractResult(done.RequestUri.AbsoluteUri);
 
-            var resultUrl = hop.Headers?.FirstOrDefault(x => string.Equals(x.Key, "Location", StringComparison.OrdinalIgnoreCase)).Value;
-            return ExtractResult(resultUrl ?? hop.RequestUri.AbsoluteUri);
+            throw Util.MakeSpecializedError(done);
         }
 
         internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
@@ -1017,10 +1025,12 @@ namespace PasswordManagerAccess.Duo
                     }
                 );
 
-                if (!response.IsSuccessful)
-                    throw Util.MakeSpecializedError(response);
+                // The redirect chain terminates either at an https response or at a non-http(s) deep link
+                // like onepassword://; both carry the code and state in the URL.
+                if (response.IsHttpOk || response.IsHttpRedirect)
+                    return ExtractResult(response.RequestUri.AbsoluteUri);
 
-                return ExtractResult(response.RequestUri.AbsoluteUri);
+                throw Util.MakeSpecializedError(response);
             }
 
             //
