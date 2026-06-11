@@ -1,5 +1,9 @@
 # Changelog
 
+## 34.0.0
+  - OpVault: removed the implementation, tests and examples
+  - TrueKey: removed the implementation, tests and examples
+
 ## 33.5.0
   - Duo: added support for the newer Universal Prompt experience used by some providers, including push, phone call, Duo Mobile passcodes, SMS passcodes, and hardware tokens
   - 1Password: fixed Duo Universal Prompt logins that failed when Duo redirected back through a
