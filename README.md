@@ -23,9 +23,6 @@ The following services are supported by this library:
   - [True Key](https://www.truekey.com)
   - [Zoho Vault](https://www.zoho.com/vault)
 
-Additionally the library provides support for parsing and decryption of the
-offline [OpVault vault format](https://support.1password.com/opvault-design/).
-
 All services support basic log in, retrieve, decrypt, log out sequence. Though
 the modules providing support for different services are quite similar, they
 do not provide a unified interface. That is mainly due to the differences in
