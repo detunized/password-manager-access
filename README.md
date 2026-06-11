@@ -20,7 +20,6 @@ The following services are supported by this library:
   - [ProtonPass](https://proton.me/pass)
   - [RoboForm](https://roboform.com)
   - [Sticky Password](https://www.stickypassword.com)
-  - [True Key](https://www.truekey.com)
   - [Zoho Vault](https://www.zoho.com/vault)
 
 All services support basic log in, retrieve, decrypt, log out sequence. Though
