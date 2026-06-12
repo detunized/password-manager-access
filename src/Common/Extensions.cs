@@ -19,36 +19,6 @@ namespace PasswordManagerAccess.Common
     internal static class Extensions
     {
         //
-        // byte
-        //
-
-        internal static byte ReverseBits(this byte b)
-        {
-            return (byte)(
-                ((b & 0b0000_0001) << 7)
-                | ((b & 0b0000_0010) << 5)
-                | ((b & 0b0000_0100) << 3)
-                | ((b & 0b0000_1000) << 1)
-                | ((b & 0b0001_0000) >> 1)
-                | ((b & 0b0010_0000) >> 3)
-                | ((b & 0b0100_0000) >> 5)
-                | ((b & 0b1000_0000) >> 7)
-            );
-        }
-
-        //
-        // uint
-        //
-
-        internal static uint ReverseBits(this uint u)
-        {
-            return ((uint)ReverseBits((byte)(u & 0xFF)) << 24)
-                | ((uint)ReverseBits((byte)((u >> 8) & 0xFF)) << 16)
-                | ((uint)ReverseBits((byte)((u >> 16) & 0xFF)) << 8)
-                | ReverseBits((byte)((u >> 24) & 0xFF));
-        }
-
-        //
         // string
         //
 

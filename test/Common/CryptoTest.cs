@@ -42,20 +42,6 @@ namespace PasswordManagerAccess.Test.Common
         }
 
         //
-        // CRC32
-        //
-
-        // Generated with Ruby: `Zlib::crc32(input).to_s(16)`
-        [Theory]
-        [InlineData("", 0)]
-        [InlineData("123456789", 0xCBF43926)]
-        [InlineData("All your base are belong to us", 0x536EC108)]
-        public void Crc32_returns_checksum(string input, uint expected)
-        {
-            Assert.Equal(expected, Crypto.Crc32(input.ToBytes()));
-        }
-
-        //
         // MD5
         //
 
