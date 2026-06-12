@@ -269,42 +269,6 @@ namespace PasswordManagerAccess.Test.Common
         }
 
         //
-        // AES (ECB)
-        //
-
-        [Fact]
-        public void DecryptAes256Ecb_decrypts_ciphertext()
-        {
-            var plaintext = Crypto.DecryptAes256Ecb(AesCiphertextEcb, AesIv, AesKey);
-
-            Assert.Equal(AesPlaintext, plaintext);
-        }
-
-        [Fact]
-        public void DecryptAes256EcbNoPadding_decrypts_ciphertext()
-        {
-            var plaintext = Crypto.DecryptAes256EcbNoPadding(AesCiphertextEcbAligned, AesIv, AesKey);
-
-            Assert.Equal(AesPlaintextAligned, plaintext);
-        }
-
-        [Fact]
-        public void EncryptAes256Ecb_encrypts_plaintext()
-        {
-            var ciphertext = Crypto.EncryptAes256Ecb(AesPlaintext, AesIv, AesKey);
-
-            Assert.Equal(AesCiphertextEcb, ciphertext);
-        }
-
-        [Fact]
-        public void EncryptAes256EcbNoPadding_encrypts_plaintext()
-        {
-            var ciphertext = Crypto.EncryptAes256EcbNoPadding(AesPlaintextAligned, AesIv, AesKey);
-
-            Assert.Equal(AesCiphertextEcbAligned, ciphertext);
-        }
-
-        //
         // AES (CBC)
         //
 

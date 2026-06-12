@@ -240,30 +240,6 @@ namespace PasswordManagerAccess.Common
         //
 
         //
-        // ECB
-        //
-
-        public static byte[] DecryptAes256Ecb(byte[] ciphertext, byte[] iv, byte[] key, PaddingMode paddingMode = PaddingMode.PKCS7)
-        {
-            return DecryptAes256(ciphertext, iv, key, CipherMode.ECB, paddingMode);
-        }
-
-        public static byte[] DecryptAes256EcbNoPadding(byte[] ciphertext, byte[] iv, byte[] key)
-        {
-            return DecryptAes256Ecb(ciphertext, iv, key, PaddingMode.None);
-        }
-
-        public static byte[] EncryptAes256Ecb(byte[] plaintext, byte[] iv, byte[] key, PaddingMode padding = PaddingMode.PKCS7)
-        {
-            return EncryptAes256(plaintext, iv, key, CipherMode.ECB, padding);
-        }
-
-        public static byte[] EncryptAes256EcbNoPadding(byte[] plaintext, byte[] iv, byte[] key)
-        {
-            return EncryptAes256Ecb(plaintext, iv, key, PaddingMode.None);
-        }
-
-        //
         // CBC
         //
 
