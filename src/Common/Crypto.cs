@@ -282,11 +282,6 @@ namespace PasswordManagerAccess.Common
             return EncryptAes256(plaintext, iv, key, CipherMode.CBC, padding);
         }
 
-        public static byte[] EncryptAes256CbcNoPadding(byte[] plaintext, byte[] iv, byte[] key)
-        {
-            return EncryptAes256Cbc(plaintext, iv, key, PaddingMode.None);
-        }
-
         //
         // Generic
         //

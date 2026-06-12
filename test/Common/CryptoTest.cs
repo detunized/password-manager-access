@@ -332,14 +332,6 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(AesCiphertextCbc, ciphertext);
         }
 
-        [Fact]
-        public void EncryptAes256CbcNoPadding_encrypts_plaintext()
-        {
-            var ciphertext = Crypto.EncryptAes256CbcNoPadding(AesPlaintextAligned, AesIv, AesKey);
-
-            Assert.Equal(AesCiphertextCbcAligned, ciphertext);
-        }
-
         //
         // AES (general)
         //
@@ -618,14 +610,6 @@ namespace PasswordManagerAccess.Test.Common
 
         private static readonly byte[] AesPlaintext = "All your base are belong to us".ToBytes();
         private static readonly byte[] AesPlaintextAligned = "All your base are belong to us!!".ToBytes();
-
-        // $ echo -n 'All your base are belong to us' | openssl enc -aes-256-ecb -K 39f394bd59d0cc1e2fe3db0d878f8f7702056fd16be7e8d57d64537fe1361a18 -iv 605ba2015660383d8afaceb2f3268c3b | base64
-        // BNhd3Q3ZVODxk9c0C788NUPTIfYnZuxXfkghtMJ8jVM=
-        private static readonly byte[] AesCiphertextEcb = "BNhd3Q3ZVODxk9c0C788NUPTIfYnZuxXfkghtMJ8jVM=".Decode64();
-
-        // $ echo -n 'All your base are belong to us!!' | openssl enc -aes-256-ecb -K 39f394bd59d0cc1e2fe3db0d878f8f7702056fd16be7e8d57d64537fe1361a18 -iv 605ba2015660383d8afaceb2f3268c3b -nopad | base64
-        // BNhd3Q3ZVODxk9c0C788NUNlKltXfjtuF6YrSq9K+lo=
-        private static readonly byte[] AesCiphertextEcbAligned = "BNhd3Q3ZVODxk9c0C788NUNlKltXfjtuF6YrSq9K+lo=".Decode64();
 
         // $ echo -n 'All your base are belong to us' | openssl enc -aes-256-cbc -K 39f394bd59d0cc1e2fe3db0d878f8f7702056fd16be7e8d57d64537fe1361a18 -iv 605ba2015660383d8afaceb2f3268c3b | base64
         // TZ1+if9ofqRKTatyUaOnfudletslMJ/RZyUwJuR/+aI=
