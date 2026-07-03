@@ -1,5 +1,9 @@
 # Changelog
 
+## 34.0.1
+  - Dashlane: bumped the reported client version to 6.2614.0 so logins are no longer rejected by
+    Dashlane's new minimum-version check with "This version is no longer supported"
+
 ## 34.0.0
   - OpVault: removed the implementation, tests and examples
   - TrueKey: removed the implementation, tests and examples
