@@ -385,8 +385,8 @@ namespace PasswordManagerAccess.Dashlane
         private const string DeviceSecretKeyKey = "device-secret-key";
 
         private const string AuthApiBaseUrl = "https://api.dashlane.com/v1/";
-        private const string UserAgent = "Dashlane CLI v6.2526.2";
-        private const string AppVersion = "6.2526.2";
+        private const string UserAgent = "Dashlane CLI v6.2614.0";
+        private const string AppVersion = "6.2614.0";
         private const string Platform = "server_cli";
         private const string ClientName = "hostname.local - darwin-arm64";
         private const int MaxMfaAttempts = 3;
