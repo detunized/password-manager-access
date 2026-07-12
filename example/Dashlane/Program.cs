@@ -106,7 +106,7 @@ namespace PasswordManagerAccess.Example.Dashlane
             {
                 // Fetch and parse first.
                 Console.WriteLine("Fetching and parsing the remote vault");
-                var vault = Vault.Open(username, password, new TextUi(totpSecret), new PlainStorage());
+                var vault = Vault.Open(username, password, new TextUi(totpSecret), new MultiUserPlainStorage(username));
 
                 // And then dump the accounts.
                 Console.WriteLine("The vault has {0} account(s) in it:", vault.Accounts.Length);
