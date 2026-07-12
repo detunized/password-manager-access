@@ -31,9 +31,15 @@ namespace PasswordManagerAccess.Dashlane.Response
         public readonly string Name;
     }
 
-    internal readonly struct AuthTicket
+    internal readonly struct TokenVerification
     {
         [JsonProperty("authTicket", Required = Required.Always)]
+        public readonly AuthTicket AuthTicket;
+    }
+
+    internal readonly struct AuthTicket
+    {
+        [JsonProperty("ticket", Required = Required.Always)]
         public readonly string Ticket;
     }
 

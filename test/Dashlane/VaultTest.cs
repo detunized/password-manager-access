@@ -43,7 +43,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -61,7 +61,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
                 .Post(GetFixture("error-verification-failed"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -89,7 +89,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -106,7 +106,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -126,7 +126,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -146,7 +146,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-server-key"))
                 .Post(GetFixture("non-empty-vault-with-server-key"));
 
@@ -163,7 +163,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-totp"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-server-key"))
                 .Post(GetFixture("non-empty-vault-with-server-key"));
 
@@ -183,7 +183,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             // Arrange
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-email"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -201,7 +201,7 @@ namespace PasswordManagerAccess.Test.Dashlane
             var flow = new RestFlow()
                 .Post(GetFixture("auth-methods-email"))
                 .Post(GetFixture("error-verification-failed"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -226,7 +226,7 @@ namespace PasswordManagerAccess.Test.Dashlane
                 .Post(GetFixture("auth-methods-totp"))
                 .Post(GetFixture("error-verification-failed"))
                 .Post(GetFixture("error-verification-failed"))
-                .Post(GetFixture("perform-otp-verification"))
+                .Post(GetFixture("perform-token-verification"))
                 .Post(GetFixture("complete-device-registration-with-auth-ticket"))
                 .Post(GetFixture("non-empty-vault"));
 
@@ -281,7 +281,7 @@ namespace PasswordManagerAccess.Test.Dashlane
 
             public override Passcode ProvideEmailPasscode(int attempt) => Next();
 
-            public override bool OpenInBrowser(string url, int attempt) => true;
+            public override string OpenInBrowser(string url, int attempt) => "token-request-id";
 
             private Passcode Next()
             {
@@ -304,7 +304,7 @@ namespace PasswordManagerAccess.Test.Dashlane
 
             public override Passcode ProvideEmailPasscode(int attempt) => throw new InvalidOperationException("Email passcode");
 
-            public override bool OpenInBrowser(string url, int attempt) => throw new InvalidOperationException("Open in browser");
+            public override string OpenInBrowser(string url, int attempt) => throw new InvalidOperationException("Open in browser");
         }
 
         private static Ui MakeUi(string code, bool rememberMe)

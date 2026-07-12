@@ -42,13 +42,14 @@ namespace PasswordManagerAccess.Example.Dashlane
             }
         }
 
-        public override bool OpenInBrowser(string url, int attempt)
+        public override string OpenInBrowser(string url, int attempt)
         {
-            Console.WriteLine("Please open the following URL in your browser to trigger the email token:");
+            Console.WriteLine("Please open the following URL in your browser and complete the device registration:");
             Console.WriteLine(url);
-            Console.WriteLine("Press ENTER when you're done or type 'c' to cancel");
+            Console.WriteLine("Then enter the token displayed on the page or just press ENTER to cancel");
+            Console.Write("> ");
 
-            return Console.ReadLine()?.Trim().ToLower() != "c";
+            return Console.ReadLine()?.Trim() ?? "";
         }
 
         //

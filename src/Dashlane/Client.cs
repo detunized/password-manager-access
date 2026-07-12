@@ -63,9 +63,10 @@ namespace PasswordManagerAccess.Dashlane
             var mfaMethods = RequestDeviceRegistration(username, rest);
             var mfaMethod = ChooseMfaMethod(mfaMethods);
 
-            // When email 2FA is selected we need to tell the server to send the token to the user
-            if (mfaMethod == MfaMethod.Email)
-                TriggerEmailToken(username, 0, ui);
+            // The device registration is completed in the browser. The page returns a token request id
+            // that has to be sent to the server together with the verification code. For email 2FA the
+            // page also triggers the verification email.
+            var tokenRequestId = OpenRegistrationPage(username, 0, ui);
 
             for (var attempt = 0; ; attempt++)
             {
@@ -83,8 +84,8 @@ namespace PasswordManagerAccess.Dashlane
                 {
                     if (mfaMethod == MfaMethod.Email)
                     {
-                        // For resend, we ignore the returned RememberMe since user already chose
-                        TriggerEmailToken(username, attempt, ui);
+                        // Re-open the browser to trigger a fresh email and get a new token request id
+                        tokenRequestId = OpenRegistrationPage(username, attempt, ui);
                         --attempt; // There was no attempt yet, we're just resending the token
                         continue;
                     }
@@ -114,12 +115,7 @@ namespace PasswordManagerAccess.Dashlane
                 string ticket;
                 try
                 {
-                    ticket = mfaMethod switch
-                    {
-                        MfaMethod.Email => SubmitEmailToken(username, code.Code, rest),
-                        MfaMethod.Otp => SubmitOtpToken(username, code.Code, rest),
-                        _ => throw new InternalErrorException("Logical error"),
-                    };
+                    ticket = SubmitToken(username, tokenRequestId, code.Code, rest);
                 }
                 catch (BadMultiFactorException)
                 {
@@ -149,13 +145,16 @@ namespace PasswordManagerAccess.Dashlane
             ).Methods;
         }
 
-        internal static void TriggerEmailToken(string username, int attempt, Ui ui)
+        // Returns the token request id displayed by the registration page
+        internal static string OpenRegistrationPage(string username, int attempt, Ui ui)
         {
             var url = $"https://www.dashlane.com/cli-device-registration?login={username.EncodeUriData()}";
-            var proceed = ui.OpenInBrowser(url, attempt);
+            var tokenRequestId = ui.OpenInBrowser(url, attempt);
 
-            if (!proceed)
-                throw new CanceledMultiFactorException("Email MFA canceled by the user");
+            if (tokenRequestId.IsNullOrEmpty())
+                throw new CanceledMultiFactorException("Device registration canceled by the user");
+
+            return tokenRequestId;
         }
 
         private enum MfaMethod
@@ -180,28 +179,22 @@ namespace PasswordManagerAccess.Dashlane
         }
 
         // Returns auth ticket
-        internal static string SubmitEmailToken(string username, string token, RestClient rest)
+        internal static string SubmitToken(string username, string tokenRequestId, string token, RestClient rest)
         {
-            return PostJson<R.AuthTicket>(
-                "authentication/PerformEmailTokenVerification",
-                new Dictionary<string, object> { ["login"] = username, ["token"] = token },
-                rest
-            ).Ticket;
-        }
-
-        // Returns auth ticket
-        internal static string SubmitOtpToken(string username, string token, RestClient rest)
-        {
-            return PostJson<R.AuthTicket>(
-                "authentication/PerformTotpVerification",
+            return PostJson<R.TokenVerification>(
+                "authentication/PerformTokenVerification",
                 new Dictionary<string, object>
                 {
                     ["login"] = username,
-                    ["otp"] = token,
-                    ["activationFlow"] = false,
+                    ["verification"] = new Dictionary<string, object>
+                    {
+                        ["token"] = token,
+                        ["tokenRequestId"] = tokenRequestId,
+                        ["intent"] = "new_device",
+                    },
                 },
                 rest
-            ).Ticket;
+            ).AuthTicket.Ticket;
         }
 
         internal static R.DeviceInfo RegisterDevice(string username, string ticket, bool rememberMe, RestClient rest)
@@ -296,7 +289,7 @@ namespace PasswordManagerAccess.Dashlane
                 return null;
 
             var error = errorResponse.Errors[0];
-            switch (error.Code)
+            switch (error.Code?.ToLowerInvariant())
             {
                 case "user_not_found":
                     return new BadCredentialsException($"Invalid username: '{error.Message}'");
@@ -385,8 +378,8 @@ namespace PasswordManagerAccess.Dashlane
         private const string DeviceSecretKeyKey = "device-secret-key";
 
         private const string AuthApiBaseUrl = "https://api.dashlane.com/v1/";
-        private const string UserAgent = "Dashlane CLI v6.2614.0";
-        private const string AppVersion = "6.2614.0";
+        private const string UserAgent = "Dashlane CLI v6.2628.1";
+        private const string AppVersion = "6.2628.1";
         private const string Platform = "server_cli";
         private const string ClientName = "hostname.local - darwin-arm64";
         private const int MaxMfaAttempts = 3;

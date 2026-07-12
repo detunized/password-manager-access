@@ -27,10 +27,11 @@ namespace PasswordManagerAccess.Dashlane
         // To resend the token return Passcode.Resend
         public abstract Passcode ProvideEmailPasscode(int attempt);
 
-        // Open the URL in a regular or embedded browser to trigger the email token.
-        // The page is not interactive, but it executes some JavaScript to send the email.
+        // Open the URL in a regular or embedded browser to perform the device registration.
+        // The user completes the verification on the page and it displays a token request id.
+        // For email 2FA the page also sends the verification code to the user's email.
         // Potentially the user might need to solve a CAPTCHA.
-        // Return true to continue, false to cancel.
-        public abstract bool OpenInBrowser(string url, int attempt);
+        // Return the token request id to continue, or an empty string to cancel.
+        public abstract string OpenInBrowser(string url, int attempt);
     }
 }
