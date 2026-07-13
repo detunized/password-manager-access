@@ -1,5 +1,10 @@
 # Changelog
 
+## 35.0.0
+  - Dashlane: fixed device registration that broke after Dashlane changed its login flow; it now
+    completes through the browser page the client opens. Breaking change to `Ui.OpenInBrowser`, see
+    UPGRADE.md
+
 ## 34.0.1
   - Dashlane: bumped the reported client version to 6.2614.0 so logins are no longer rejected by
     Dashlane's new minimum-version check with "This version is no longer supported"

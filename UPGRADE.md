@@ -1,5 +1,41 @@
 # Upgrade notes
 
+## To 35.0.0
+
+### Dashlane
+
+Breaking change to the device registration flow. Dashlane removed the old email/OTP verification
+endpoints (`PerformEmailTokenVerification`, `PerformTotpVerification`) and replaced them with a
+single `PerformTokenVerification` endpoint. Registration now goes through the
+`cli-device-registration` browser page, which issues a token request id that must be sent together
+with the emailed or authenticator code.
+
+To support this, `Ui.OpenInBrowser` now returns the token request id shown on the page instead of a
+`bool`. Return an empty string to cancel.
+
+```cs
+// Before
+public override bool OpenInBrowser(string url, int attempt)
+{
+    Console.WriteLine("Open this URL to trigger the email token:");
+    Console.WriteLine(url);
+    return true; // false to cancel
+}
+
+// After
+public override string OpenInBrowser(string url, int attempt)
+{
+    Console.WriteLine("Open this URL, complete the device registration, then copy the token shown on the page:");
+    Console.WriteLine(url);
+    // Return the token the user copied from the page, or "" to cancel.
+    return ReadTokenFromUser();
+}
+```
+
+Everything else is unchanged: `ProvideEmailPasscode` and `ProvideGoogleAuthPasscode` still supply
+the 6-digit code, and the account's verification method (email vs authenticator) is still detected
+automatically.
+
 ## To 33.3.0
 
 ### ZohoVault
