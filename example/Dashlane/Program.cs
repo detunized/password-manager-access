@@ -46,7 +46,7 @@ namespace PasswordManagerAccess.Example.Dashlane
         {
             Console.WriteLine("Please open the following URL in your browser and complete the device registration:");
             Console.WriteLine(url);
-            Console.WriteLine("Then enter the token displayed on the page or just press ENTER to cancel");
+            Console.WriteLine("Then copy the token displayed on the page and paste it here (or just press ENTER to cancel):");
             Console.Write("> ");
 
             return Console.ReadLine()?.Trim() ?? "";
