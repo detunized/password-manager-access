@@ -1,0 +1,8 @@
+{
+    "requestId": "0f6b3c2a-1e4d-4b9a-8c7f-2a1b3c4d5e6f",
+    "data": {
+        "type": "totp_device_registration",
+        "hasDashlaneAuthenticator": false,
+        "isDuoEnabled": false
+    }
+}

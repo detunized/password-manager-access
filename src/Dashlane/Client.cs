@@ -16,7 +16,7 @@ namespace PasswordManagerAccess.Dashlane
         {
             // See if we have access keys stored in the previous run
             // Server key is a server provided part of the password used in the vault decryption.
-            // We do not store this. So in case OTP2 we need to request it every time.
+            // We do not store it. For OTP2 accounts it must be refreshed with a fresh OTP at every login.
             var accessKeys = LoadAccessKeys(storage);
 
             // If we have access keys we can try to fetch the vault
@@ -24,8 +24,11 @@ namespace PasswordManagerAccess.Dashlane
             {
                 try
                 {
-                    // TODO: Add an extra check no OTP2 is used. See "authentication/Get2FAStatusUnauthenticated" endpoint.
-                    return (Fetch(username, accessKeys, transport), accessKeys.ServerKey);
+                    // OTP2 accounts require a fresh server key (obtained with an OTP) at every login.
+                    // This reuses the registered device, so no browser registration is needed. For all
+                    // other accounts it's a no-op that returns an empty server key.
+                    var serverKey = RefreshOtp2ServerKey(username, accessKeys, ui, MakeAppRestClient(transport));
+                    return (Fetch(username, accessKeys, transport), serverKey);
                 }
                 catch (BadCredentialsException)
                 {
@@ -37,10 +40,9 @@ namespace PasswordManagerAccess.Dashlane
             // Either we failed to fetch the vault or we didn't have access keys in the first place.
             var result = RegisterNewDeviceWithMultipleAttempts(username, ui, MakeAppRestClient(transport));
 
-            // If we have OTP2 we need to erase the access keys
-            if (result.AccessKeys.IsOtp2)
-                EraseAccessKeys(storage);
-            else if (result.RememberMe)
+            // Store the device keys so future logins skip the browser registration. For OTP2 accounts only
+            // the device keys are stored, the server key is refreshed with an OTP on each subsequent login.
+            if (result.RememberMe)
                 StoreAccessKeys(result.AccessKeys, storage);
 
             return (Fetch(username, result.AccessKeys, transport), result.AccessKeys.ServerKey);
@@ -219,6 +221,86 @@ namespace PasswordManagerAccess.Dashlane
             );
         }
 
+        // OTP2 accounts require an OTP at every login. This obtains a fresh server key using the already
+        // registered device (no browser registration), so the user only enters the OTP. Returns the server
+        // key, or an empty string when the account does not require OTP at every login.
+        internal static string RefreshOtp2ServerKey(string username, AccessKeys accessKeys, Ui ui, RestClient rest)
+        {
+            if (Get2FaStatus(username, rest) != Otp2Status)
+                return "";
+
+            for (var attempt = 0; ; attempt++)
+            {
+                var code = ui.ProvideGoogleAuthPasscode(attempt);
+
+                if (code == Ui.Passcode.Cancel)
+                    throw new CanceledMultiFactorException("MFA canceled by the user");
+
+                // The OTP is always 6 digits. Anything else is a malformed request, so re-request the code.
+                if (!(code.Code.Length == 6 && code.Code.All(char.IsDigit)))
+                {
+                    --attempt;
+                    continue;
+                }
+
+                try
+                {
+                    var ticket = SubmitLoginToken(username, accessKeys.AccessKey, code.Code, rest);
+                    return CompleteLogin(username, accessKeys.AccessKey, ticket, rest);
+                }
+                catch (BadMultiFactorException)
+                {
+                    if (attempt == MaxMfaAttempts - 1)
+                        throw new BadMultiFactorException("MFA failed too many times");
+
+                    // Do nothing, try again
+                }
+            }
+        }
+
+        internal static string Get2FaStatus(string username, RestClient rest)
+        {
+            return PostJson<R.MfaStatus>(
+                "authentication/Get2FAStatusUnauthenticated",
+                new Dictionary<string, object> { ["login"] = username },
+                rest
+            ).Kind;
+        }
+
+        // Returns the auth ticket for a login with an already registered device
+        internal static string SubmitLoginToken(string username, string deviceAccessKey, string token, RestClient rest)
+        {
+            return PostJson<R.TokenVerification>(
+                "authentication/PerformTokenVerification",
+                new Dictionary<string, object>
+                {
+                    ["login"] = username,
+                    ["verification"] = new Dictionary<string, object>
+                    {
+                        ["token"] = token,
+                        ["deviceAccessKey"] = deviceAccessKey,
+                        ["intent"] = "login",
+                    },
+                },
+                rest
+            ).AuthTicket.Ticket;
+        }
+
+        // Returns the server key used to decrypt the vault of an OTP2 account
+        internal static string CompleteLogin(string username, string deviceAccessKey, string ticket, RestClient rest)
+        {
+            return PostJson<R.LoginResult>(
+                    "authentication/CompleteLoginWithAuthTicket",
+                    new Dictionary<string, object>
+                    {
+                        ["login"] = username,
+                        ["authTicket"] = ticket,
+                        ["deviceAccessKey"] = deviceAccessKey,
+                    },
+                    rest
+                ).ServerKey ?? "";
+        }
+
         internal static T PostJson<T>(string endpoint, Dictionary<string, object> parameters, RestClient rest)
         {
             var response = rest.PostJson<R.Envelope<T>>(
@@ -383,6 +465,9 @@ namespace PasswordManagerAccess.Dashlane
         private const string Platform = "server_cli";
         private const string ClientName = "hostname.local - darwin-arm64";
         private const int MaxMfaAttempts = 3;
+
+        // Get2FAStatusUnauthenticated returns this when the account requires an OTP at every login (OTP2)
+        private const string Otp2Status = "totp_login";
         private const string ClientAgent =
             $$"""{"version":"{{AppVersion}}","platform":"{{Platform}}","osversion":"darwin-arm64","partner":"dashlane"}""";
     }

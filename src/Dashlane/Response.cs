@@ -43,6 +43,13 @@ namespace PasswordManagerAccess.Dashlane.Response
         public readonly string Ticket;
     }
 
+    internal readonly struct LoginResult
+    {
+        // Optional, as it's only present for accounts that require an OTP at every login (OTP2)
+        [JsonProperty("serverKey")]
+        public readonly string ServerKey;
+    }
+
     internal readonly struct DeviceInfo
     {
         [JsonProperty("publicUserId", Required = Required.Always)]

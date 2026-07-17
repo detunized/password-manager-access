@@ -28,7 +28,9 @@ namespace PasswordManagerAccess.Test.Dashlane
         public void Open_returns_accounts_with_existing_device_keys()
         {
             // Arrange
-            var flow = new RestFlow().Post(GetFixture("non-empty-vault"));
+            // A non-OTP2 account reports no OTP is needed at login, so after the 2FA status check the
+            // vault is fetched without prompting the UI for a passcode.
+            var flow = new RestFlow().Post(GetFixture("get-2fa-status")).Post(GetFixture("non-empty-vault"));
 
             // Act
             var vault = Vault.Open(Username, Password, new ThrowingUi(), MakeStorage(), flow);
@@ -158,7 +160,7 @@ namespace PasswordManagerAccess.Test.Dashlane
         }
 
         [Fact]
-        public void Open_with_server_ignores_remember_me_and_does_not_save_device_keys()
+        public void Open_with_server_key_saves_device_keys_when_remember_me_is_true()
         {
             // Arrange
             var flow = new RestFlow()
@@ -173,8 +175,31 @@ namespace PasswordManagerAccess.Test.Dashlane
             Vault.Open(UsernameWithServerKey, PasswordWithServerKey, MakeUi(Otp, true), storage, flow);
 
             // Assert
-            storage.Values["device-access-key"].ShouldBe("");
-            storage.Values["device-secret-key"].ShouldBe("");
+            // Only the two device keys are persisted. The server key is never stored: it's refreshed with
+            // a fresh OTP on every login instead.
+            storage.Values.ShouldContainKeyAndValue("device-access-key", "48abd54fedef0b35");
+            storage.Values.ShouldContainKeyAndValue("device-secret-key", "de0e1b9a81d8f3673e3c8f7086e8fa0eb88ece62aeb608d43aa770074962cc08");
+            storage.Values.Count.ShouldBe(2);
+        }
+
+        [Fact]
+        public void Open_refreshes_server_key_for_otp2_account_with_existing_device_keys()
+        {
+            // Arrange
+            // An OTP2 account reuses the stored device but must refresh the server key on every login: the
+            // 2FA status reports "totp_login", the user provides an OTP, and a fresh server key is fetched
+            // before the vault is decrypted. No browser device registration is involved.
+            var flow = new RestFlow()
+                .Post(GetFixture("get-2fa-status-otp2"))
+                .Post(GetFixture("perform-token-verification"))
+                .Post(GetFixture("complete-login-with-auth-ticket"))
+                .Post(GetFixture("non-empty-vault-with-server-key"));
+
+            // Act
+            var vault = Vault.Open(UsernameWithServerKey, PasswordWithServerKey, MakeUi(Otp, false), MakeStorage(), flow);
+
+            // Assert
+            vault.Accounts.ShouldNotBeEmpty();
         }
 
         [Fact]

@@ -1,0 +1,8 @@
+{
+    "requestId": "7a2f9d1b-3c5e-4a8f-9b0d-1e2f3a4b5c6d",
+    "data": {
+        "type": "totp_login",
+        "hasDashlaneAuthenticator": false,
+        "isDuoEnabled": false
+    }
+}
