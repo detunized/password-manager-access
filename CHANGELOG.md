@@ -1,5 +1,9 @@
 # Changelog
 
+## 35.0.1
+  - Duo: fixed login failures on newer Duo setups
+  - Dashlane: fixed logins for accounts using app-based two-factor that had stopped working
+
 ## 35.0.0
   - Dashlane: fixed device registration that broke after Dashlane changed its login flow; it now
     completes through the browser page the client opens. Breaking change to `Ui.OpenInBrowser`, see
