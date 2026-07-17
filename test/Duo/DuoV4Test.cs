@@ -87,9 +87,6 @@ public class DuoV4Test : TestBase
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth%20key", "browser_features=")
             .ExpectCookie("duo", "cookie")
-            .Get("""{"stat":"OK","response":{}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth%20key", "is_ipad=false")
-            .ExpectCookie("duo", "cookie")
             .Get(
                 """
                 {
@@ -124,6 +121,52 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
+    public async Task GetDevices_reads_factors_nested_under_auth_factors_context()
+    {
+        // Arrange
+        // Newer Duo tenants nest available_unified_auth_factors under auth_factors_context.
+        var html = Util.Parse("""<div id="pwl-prompt-root" data-akey="sid" data-authkey="auth key"></div>""");
+        var cookies = new Dictionary<string, string> { ["duo"] = "cookie" };
+        var flow = new RestFlow()
+            .Get("""{"stat":"OK","response":{}}""")
+            .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth%20key", "browser_features=")
+            .ExpectCookie("duo", "cookie")
+            .Get(
+                """
+                {
+                    "stat": "OK",
+                    "response": {
+                        "auth_factors_context": {
+                            "available_unified_auth_factors": {
+                                "factors": [
+                                    {
+                                        "factor_type": "push",
+                                        "device_info": {
+                                            "pkey": "phone-key",
+                                            "name": "iPhone"
+                                        }
+                                    }
+                                ]
+                            }
+                        }
+                    }
+                }
+                """
+            )
+            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation", "authkey=auth%20key", "browser_features=")
+            .ExpectCookie("duo", "cookie");
+
+        // Act
+        var devices = await DuoV4.GetDevices(html, "https://api.duo.test/prompt/sid?authkey=auth%20key", cookies, flow, null, CancellationToken.None);
+
+        // Assert
+        devices.Length.ShouldBe(1);
+        devices[0].Id.ShouldBe("phone-key");
+        devices[0].Name.ShouldBe("iPhone");
+        devices[0].Factors.ShouldBe([DuoFactor.Push]);
+    }
+
+    [Fact]
     public async Task AuthenticateAsync_authenticates_prompt_push()
     {
         // Arrange
@@ -137,9 +180,6 @@ public class DuoV4Test : TestBase
             .ExpectUrl("https://start.test/auth")
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth", "browser_features=")
-            .ExpectCookie("duo", "cookie")
-            .Get("""{"stat":"OK","response":{}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth", "is_ipad=false")
             .ExpectCookie("duo", "cookie")
             .Get(
                 """
@@ -207,8 +247,6 @@ public class DuoV4Test : TestBase
             .ExpectUrl("https://start.test/auth")
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth")
-            .Get("""{"stat":"OK","response":{}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth")
             .Get(
                 """
                 {
@@ -260,8 +298,6 @@ public class DuoV4Test : TestBase
             .ExpectUrl("https://start.test/auth")
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload")
-            .Get("""{"stat":"OK","response":{}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization")
             .Get(
                 """
                 {
@@ -313,8 +349,6 @@ public class DuoV4Test : TestBase
             .ExpectUrl("https://start.test/auth")
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth", "browser_features=")
-            .Get("""{"stat":"OK","response":{}}""")
-            .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/initialization", "authkey=auth", "is_ipad=false")
             .Get(
                 """
                 {

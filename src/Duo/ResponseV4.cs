@@ -52,6 +52,17 @@ namespace PasswordManagerAccess.Duo.ResponseV4
 
     public class PromptEvaluation
     {
+        // Newer Duo tenants nest the factors under auth_factors_context. Older tenants expose them both
+        // nested and at the top level, so the nested copy is present everywhere and is preferred.
+        [JsonProperty("auth_factors_context")]
+        public PromptAuthFactorsContext AuthFactorsContext;
+
+        [JsonProperty("available_unified_auth_factors")]
+        public PromptAvailableFactors AvailableFactors;
+    }
+
+    public class PromptAuthFactorsContext
+    {
         [JsonProperty("available_unified_auth_factors")]
         public PromptAvailableFactors AvailableFactors;
     }

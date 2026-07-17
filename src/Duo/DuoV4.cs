@@ -282,8 +282,6 @@ namespace PasswordManagerAccess.Duo
 
             await GetPromptResponse(rest, $"auth/payload?authkey={encodedAuthKey}&browser_features={encodedBrowserFeatures}", cancellationToken)
                 .ConfigureAwait(false);
-            await GetPromptResponse(rest, $"pre_authn/initialization?authkey={encodedAuthKey}&is_ipad=false", cancellationToken)
-                .ConfigureAwait(false);
 
             var evaluation = await GetPromptResponse<R.PromptEvaluation>(
                     rest,
@@ -572,7 +570,8 @@ namespace PasswordManagerAccess.Duo
 
         internal static DuoDevice[] ParseEvaluation(R.PromptEvaluation evaluation)
         {
-            var factors = evaluation?.AvailableFactors?.Factors;
+            // Prefer the nested location (present on all tenants); fall back to the legacy top-level one.
+            var factors = (evaluation?.AuthFactorsContext?.AvailableFactors ?? evaluation?.AvailableFactors)?.Factors;
             if (factors == null)
                 return [];
 
