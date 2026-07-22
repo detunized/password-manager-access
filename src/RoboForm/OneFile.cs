@@ -150,7 +150,9 @@ namespace PasswordManagerAccess.RoboForm
 
             // 10-13 (4): KDF iterations
             var iterations = io.ReadUInt32();
-            if (iterations == 0 || iterations > 512 * 1024)
+
+            // RoboForm allows an iteration count from 100 to 67108864 (64 * 1024 * 1024)
+            if (iterations is < 100 or > 64 * 1024 * 1024)
                 throw ParseError($"KDF iteration count is invalid {iterations}");
 
             // 14 (1): salt length

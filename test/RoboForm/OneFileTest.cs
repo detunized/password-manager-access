@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System;
 using System.Linq;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.RoboForm;
@@ -86,12 +87,16 @@ namespace PasswordManagerAccess.Test.RoboForm
             Exceptions.AssertThrowsInternalError(() => DecryptPad("gsencst1\x00" + "\x05"), "KDF/encryption type");
         }
 
-        [Fact]
-        public void Decrypt_throws_on_invalid_iteration_count()
+        [Theory]
+        [InlineData(0)]
+        [InlineData(99)]
+        [InlineData(64 * 1024 * 1024 + 1)]
+        [InlineData(0x05000000)]
+        public void Decrypt_throws_on_invalid_iteration_count(int iterations)
         {
-            var iterations = new[] { new byte[] { 0, 0, 0, 0 }, new byte[] { 0, 0x08, 0, 1 } };
-            foreach (var i in iterations)
-                Exceptions.AssertThrowsInternalError(() => DecryptPad("gsencst1\x00\x02".ToBytes().Concat(i).ToArray()), "iteration count");
+            // The blob stores the count as a little-endian uint32.
+            var bytes = BitConverter.GetBytes(iterations);
+            Exceptions.AssertThrowsInternalError(() => DecryptPad("gsencst1\x00\x02".ToBytes().Concat(bytes).ToArray()), "iteration count");
         }
 
         [Fact]
