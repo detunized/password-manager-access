@@ -14,6 +14,14 @@ namespace PasswordManagerAccess.RoboForm
             return "B" + Crypto.RandomBytes(16).ToHex();
         }
 
+        // SCRAM attribute escaping for the username in the n= field: only '=' and ',' are escaped.
+        // '=' must go first so the '=' introduced by the ',' escape is not escaped again. The JS
+        // reference (auth.pretty.js) escapes only the first occurrence; we escape all of them.
+        public static string EscapeUserName(string name)
+        {
+            return name.Replace("=", "=3D").Replace(",", "=2C");
+        }
+
         public static byte[] ComputeClientKey(string password, AuthInfo authInfo)
         {
             return Crypto.HmacSha256(HashPassword(password, authInfo), "Client Key".ToBytes());

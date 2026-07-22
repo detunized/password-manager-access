@@ -341,7 +341,7 @@ namespace PasswordManagerAccess.RoboForm
 
         internal static string Step1AuthorizationHeader(Credentials credentials)
         {
-            var data = string.Format("n,,n={0},r={1}", credentials.Username.EncodeUri(), credentials.Nonce).ToBase64();
+            var data = string.Format("n,,n={0},r={1}", Util.EscapeUserName(credentials.Username), credentials.Nonce).ToBase64();
             return $"SibAuth realm=\"RoboForm Online Server\",data=\"{data}\"";
         }
 
@@ -352,7 +352,7 @@ namespace PasswordManagerAccess.RoboForm
 
             var hashingMaterial = string.Format(
                 "n={0},r={1},{2},c=biws,r={3}",
-                credentials.Username.EncodeUri(),
+                Util.EscapeUserName(credentials.Username),
                 credentials.Nonce,
                 authInfo.Data,
                 authInfo.Nonce

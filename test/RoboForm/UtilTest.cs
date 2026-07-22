@@ -23,6 +23,17 @@ namespace PasswordManagerAccess.Test.RoboForm
                 Assert.Equal(33, Util.RandomDeviceId().Length);
         }
 
+        [Theory]
+        [InlineData("dude@example.com", "dude@example.com")] // ordinary username, unchanged
+        [InlineData("a=b", "a=3Db")]
+        [InlineData("a,b", "a=2Cb")]
+        [InlineData("a,b=c", "a=2Cb=3Dc")]
+        [InlineData("=,=,", "=3D=2C=3D=2C")] // all occurrences escaped
+        public void EscapeUserName_escapes_equals_and_comma(string name, string expected)
+        {
+            Assert.Equal(expected, Util.EscapeUserName(name));
+        }
+
         [Fact]
         public void ComputeClientKey_returns_key()
         {
