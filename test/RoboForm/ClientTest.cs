@@ -195,14 +195,15 @@ namespace PasswordManagerAccess.Test.RoboForm
         {
             var rest = new RestFlow()
                 .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers)
-                .ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}?login")
+                .ExpectUrl("https://online.roboform.com/rf-api/?login2")
+                .ExpectContent($"{{\"accountId\":\"{TestData.Username}\"}}")
                 // TODO: Add support for partial header match
                 .ExpectHeader(
                     "Authorization",
                     "SibAuth realm=\"RoboForm Online Server\",data=\"biwsbj1sYXN0cGFzc" + "y5ydWJ5QGdtYWlsLmNvbSxyPS1EZUhSclpqQzhEWl8wZThSR3Npc2c=\""
                 );
 
-            Client.Step1(TestData.Credentials, new Client.OtpOptions(), rest.ToRestClient(BaseUrl));
+            Client.Step1(TestData.Credentials, new Client.OtpOptions(), rest.ToRestClient(LoginBaseUrl));
         }
 
         [Fact]
@@ -231,7 +232,8 @@ namespace PasswordManagerAccess.Test.RoboForm
         {
             var rest = new RestFlow()
                 .Post("", cookies: Step2Cookies)
-                .ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}?login")
+                .ExpectUrl("https://online.roboform.com/rf-api/?login2")
+                .ExpectContent($"{{\"accountId\":\"{TestData.Username}\"}}")
                 // TODO: Add support for partial header match
                 .ExpectHeader(
                     "Authorization",
@@ -240,7 +242,7 @@ namespace PasswordManagerAccess.Test.RoboForm
                         + "OHFIRi9nSGVSWXEyekhmZ0gxNmdJS05xdGFPak5rUjlrRTRrPQ==\""
                 );
 
-            Client.Step2(TestData.Credentials, new Client.OtpOptions(), TestData.AuthInfo, rest.ToRestClient(BaseUrl));
+            Client.Step2(TestData.Credentials, new Client.OtpOptions(), TestData.AuthInfo, rest.ToRestClient(LoginBaseUrl));
         }
 
         [Fact]
@@ -307,6 +309,113 @@ namespace PasswordManagerAccess.Test.RoboForm
         }
 
         [Fact]
+        public void Step2_throws_unsupported_on_human_verification_challenge()
+        {
+            // Arrange: a 401 with a verify-human error must not be reported as a bad OTP.
+            var rest = new RestFlow().Post("", HttpStatusCode.Unauthorized, headers: HumanVerificationHeaders);
+
+            // Act/Assert
+            var e = Assert.Throws<UnsupportedFeatureException>(
+                () => Client.Step2(TestData.Credentials, new Client.OtpOptions("email", "123456"), TestData.AuthInfo, rest)
+            );
+            Assert.Contains("human verification", e.Message);
+        }
+
+        [Theory]
+        [InlineData("verify-human-code-image", "")] // signal in x-sib-err
+        [InlineData("some-captcha-error", "")]
+        [InlineData("", "please solve the verify-human challenge")] // signal in the body
+        [InlineData("", "<div class='cloudflareTurnstile'></div>")]
+        public void IsHumanVerificationChallenge_returns_true_on_captcha_signals(string error, string body)
+        {
+            var response = MakeResponse(new Dictionary<string, string> { ["x-sib-err"] = error }, body);
+
+            Assert.True(Client.IsHumanVerificationChallenge(response));
+        }
+
+        [Theory]
+        [InlineData("2", "")] // ordinary 2FA-required signal
+        [InlineData("", "")]
+        [InlineData("bad-credentials", "just a normal error page")]
+        public void IsHumanVerificationChallenge_returns_false_without_captcha_signals(string error, string body)
+        {
+            var response = MakeResponse(new Dictionary<string, string> { ["x-sib-err"] = error }, body);
+
+            Assert.False(Client.IsHumanVerificationChallenge(response));
+        }
+
+        [Fact]
+        public void IsHumanVerificationChallenge_matches_the_header_name_case_insensitively()
+        {
+            var response = MakeResponse(new Dictionary<string, string> { ["X-Sib-Err"] = "VERIFY-HUMAN" }, "");
+
+            Assert.True(Client.IsHumanVerificationChallenge(response));
+        }
+
+        [Fact]
+        public void DescribeAuthFailure_returns_empty_when_nothing_to_report()
+        {
+            var response = MakeResponse(new Dictionary<string, string>(), "");
+
+            Assert.Equal("", Client.DescribeAuthFailure(response));
+        }
+
+        [Fact]
+        public void DescribeAuthFailure_reports_x_sib_err()
+        {
+            var response = MakeResponse(new Dictionary<string, string> { ["x-sib-err"] = "9" }, "");
+
+            Assert.Contains("x-sib-err='9'", Client.DescribeAuthFailure(response));
+        }
+
+        [Fact]
+        public void DescribeAuthFailure_reports_other_x_sib_headers_but_not_x_sib_err_or_non_sib_headers()
+        {
+            var headers = new Dictionary<string, string>
+            {
+                ["x-sib-err"] = "9",
+                ["x-sib-auth-alt-otp"] = "email",
+                ["Content-Type"] = "text/html",
+            };
+
+            var result = Client.DescribeAuthFailure(MakeResponse(headers, ""));
+
+            Assert.Contains("headers: x-sib-auth-alt-otp=email", result);
+            Assert.DoesNotContain("Content-Type", result); // non x-sib headers are excluded
+            Assert.DoesNotContain("x-sib-err=9", result); // x-sib-err isn't repeated in the header list
+        }
+
+        [Fact]
+        public void DescribeAuthFailure_reports_the_body()
+        {
+            var response = MakeResponse(new Dictionary<string, string>(), "Bad request content type");
+
+            Assert.Contains("body: Bad request content type", Client.DescribeAuthFailure(response));
+        }
+
+        [Fact]
+        public void DescribeAuthFailure_truncates_a_long_body()
+        {
+            var response = MakeResponse(new Dictionary<string, string>(), new string('x', 600));
+
+            var result = Client.DescribeAuthFailure(response);
+
+            Assert.Contains(new string('x', 500) + "...", result);
+            Assert.DoesNotContain(new string('x', 501), result);
+        }
+
+        [Fact]
+        public void DescribeAuthFailure_wraps_the_report_in_brackets()
+        {
+            var response = MakeResponse(new Dictionary<string, string> { ["x-sib-err"] = "9" }, "");
+
+            var result = Client.DescribeAuthFailure(response);
+
+            Assert.StartsWith(" [", result);
+            Assert.EndsWith("]", result);
+        }
+
+        [Fact]
         public void GenerateNonce_returns_string_of_correct_length()
         {
             var nonce = Client.GenerateNonce();
@@ -346,6 +455,11 @@ namespace PasswordManagerAccess.Test.RoboForm
             Assert.Equal(b.Cookies, a.Cookies);
         }
 
+        private static RestResponse<string> MakeResponse(Dictionary<string, string> headers, string content)
+        {
+            return new RestResponse<string> { Headers = headers, Content = content };
+        }
+
         private class CancelingUi : Ui
         {
             public override SecondFactorPassword ProvideSecondFactorPassword(string kind) => null;
@@ -361,6 +475,7 @@ namespace PasswordManagerAccess.Test.RoboForm
         //
 
         private const string BaseUrl = "https://online.roboform.com/rf-api/" + TestData.Username;
+        private const string LoginBaseUrl = "https://online.roboform.com/rf-api/";
         private const string SubAuth = "AQAUABAAdN_MjkCW";
         private const string SubDeviceId = "B972fc9818e7";
 
@@ -372,6 +487,11 @@ namespace PasswordManagerAccess.Test.RoboForm
         };
 
         private static readonly Dictionary<string, string> OtpRequestHeaders = new Dictionary<string, string> { ["x-sib-auth-alt-otp"] = "email" };
+
+        private static readonly Dictionary<string, string> HumanVerificationHeaders = new Dictionary<string, string>
+        {
+            ["x-sib-err"] = "verify-human-code-image",
+        };
 
         private static readonly Dictionary<string, string> Step2Cookies = new Dictionary<string, string>
         {

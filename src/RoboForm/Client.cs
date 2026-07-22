@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -16,8 +17,14 @@ namespace PasswordManagerAccess.RoboForm
     {
         public static Account[] OpenVault(ClientInfo clientInfo, Ui ui, IRestTransport transport)
         {
-            var rest = new RestClient(transport, ApiBaseUrl(clientInfo.Username));
-            var session = Login(clientInfo, ui, rest);
+            // The client identity headers are gated by the server and must be identical on every
+            // request of the session, including the ones for the shared folders below.
+            var clientHeaders = ClientHeaders(clientInfo.DeviceId);
+
+            var loginRest = new RestClient(transport, LoginApiBaseUrl, defaultHeaders: clientHeaders);
+            var session = Login(clientInfo, ui, loginRest);
+
+            var rest = new RestClient(transport, ApiBaseUrl(clientInfo.Username), defaultHeaders: clientHeaders);
             try
             {
                 // Open the main user's vault
@@ -26,7 +33,7 @@ namespace PasswordManagerAccess.RoboForm
                 // Open all the folders shared with the user
                 if (privateKey != null)
                     foreach (var info in GetSharedFolderList(session, rest))
-                        accounts.AddRange(OpenSharedFolder(info, session, privateKey.Value, transport));
+                        accounts.AddRange(OpenSharedFolder(info, session, privateKey.Value, clientHeaders, transport));
 
                 return accounts.ToArray();
             }
@@ -42,16 +49,31 @@ namespace PasswordManagerAccess.RoboForm
 
         // The simple login process should take only one SCRAM sequence to get finished.
         // The login with 2FA enabled takes three SCRAM sequences.
-        // Each SCRAM sequence is a two step request-response dance. See
+        // Each SCRAM sequence is a two-step request-response dance. See
         // https://en.wikipedia.org/wiki/Salted_Challenge_Response_Authentication_Mechanism
         // for details.
         // The 2FA goes as follows:
-        //   1. Get the 2F channel to use (email, SMS, time-based) in response.
+        //   1. Get the 2FA channel to use (email, SMS, time-based) in response.
         //   2. Trigger the one-time password (OTP) issue on a requested channel. This step
         //      triggers an email or SMS to be sent.
         //   3. Send the OPT and receive the auth cookie.
         // When the password is incorrect we fail on the step 1. When the OTP is incorrect
         // we fail on step 3.
+
+        // These headers mirror what the RoboForm browser extension sends on every request.
+        // The server gates the login and 2FA behavior on the client identity.
+        internal static Dictionary<string, string> ClientHeaders(string deviceId)
+        {
+            return new Dictionary<string, string>
+            {
+                ["x-sib-api-ver"] = "2",
+                ["x-sib-client-type"] = "RF-Chrome",
+                ["x-sib-ext-id"] = "pnlccmojcmeohlpggmfnbbiapkmbliob",
+                ["x-sib-ext-ver"] = "9.9.8.0",
+                ["x-sib-auth-deviceid"] = deviceId,
+                ["x-sib-auth-devicedescr"] = "Chrome on Windows".ToBase64(),
+            };
+        }
 
         // This is an internal version of ClientInfo that also contains session specific nonce.
         internal class Credentials
@@ -176,7 +198,13 @@ namespace PasswordManagerAccess.RoboForm
             return VaultParser.Parse(json, parentPath);
         }
 
-        internal static List<Account> OpenSharedFolder(R.SharedFolderInfo info, Session session, RSAParameters privateKey, IRestTransport transport)
+        internal static List<Account> OpenSharedFolder(
+            R.SharedFolderInfo info,
+            Session session,
+            RSAParameters privateKey,
+            IReadOnlyDictionary<string, string> clientHeaders,
+            IRestTransport transport
+        )
         {
             if (!info.Accepted)
                 return new List<Account>(0);
@@ -188,7 +216,8 @@ namespace PasswordManagerAccess.RoboForm
             var password = Crypto.DecryptRsaPkcs1(encryptedKey.Decode64(), privateKey).ToUtf8();
 
             // Each shared folder is like an independent vault with its own password
-            return OpenFolder(session, password, info.Name ?? "-", new RestClient(transport, ApiBaseUrl(info.Id))).Accounts;
+            var rest = new RestClient(transport, ApiBaseUrl(info.Id), defaultHeaders: clientHeaders);
+            return OpenFolder(session, password, info.Name ?? "-", rest).Accounts;
         }
 
         internal static byte[] GetBlob(Session session, RestClient rest)
@@ -229,9 +258,10 @@ namespace PasswordManagerAccess.RoboForm
 
         internal static string Step1(Credentials credentials, OtpOptions otp, RestClient rest)
         {
-            var response = rest.PostForm(
-                "?login",
-                new Dictionary<string, object>(),
+            var response = rest.PostRaw(
+                "?login2",
+                LoginBody(credentials),
+                "application/json",
                 ScramHeaders(Step1AuthorizationHeader(credentials), otp),
                 ScramCookies(credentials.DeviceId)
             );
@@ -254,9 +284,10 @@ namespace PasswordManagerAccess.RoboForm
 
         internal static ScramResult Step2(Credentials credentials, OtpOptions otp, AuthInfo authInfo, RestClient rest)
         {
-            var response = rest.PostForm(
-                "?login",
-                new Dictionary<string, object>(),
+            var response = rest.PostRaw(
+                "?login2",
+                LoginBody(credentials),
+                "application/json",
                 ScramHeaders(Step2AuthorizationHeader(credentials, authInfo), otp),
                 ScramCookies(credentials.DeviceId)
             );
@@ -272,11 +303,18 @@ namespace PasswordManagerAccess.RoboForm
                 if (!requestedOtpChannel.IsNullOrEmpty())
                     return new ScramResult(requestedOtpChannel);
 
-                // If OTP is set then it's the OTP that is wrong
-                if (otp.Password != null)
-                    throw new BadMultiFactorException("Invalid second factor code");
+                var diagnostics = DescribeAuthFailure(response);
 
-                throw new BadCredentialsException("Invalid username or password");
+                // A human verification (CAPTCHA) challenge cannot be satisfied by a headless client.
+                // If/when we start triggering this we would need to implement a UI for this.
+                if (IsHumanVerificationChallenge(response))
+                    throw new UnsupportedFeatureException($"RoboForm requested human verification (CAPTCHA), which is not supported{diagnostics}");
+
+                // If we sent an OTP and still got 401, then the OTP was rejected
+                if (otp.Password != null)
+                    throw new BadMultiFactorException($"Invalid second factor code{diagnostics}");
+
+                throw new BadCredentialsException($"Invalid username or password{diagnostics}");
             }
 
             // Otherwise step2 is supposed to succeed
@@ -331,9 +369,60 @@ namespace PasswordManagerAccess.RoboForm
             return $"https://online.roboform.com/rf-api/{uriEncodedUsername}";
         }
 
+        // The new login endpoint (?login2) takes the account in the JSON body, not in the URL path.
+        internal const string LoginApiBaseUrl = "https://online.roboform.com/rf-api/";
+
+        internal static string LoginBody(Credentials credentials)
+        {
+            return JsonConvert.SerializeObject(new Dictionary<string, object> { ["accountId"] = credentials.Username });
+        }
+
         //
         // Private
         //
+
+        // The server signals a CAPTCHA either via the x-sib-err header or in the response body
+        internal static bool IsHumanVerificationChallenge(RestResponse<string> response)
+        {
+            var error = SibHeader(response, "x-sib-err").ToLowerInvariant();
+            var body = (response.Content ?? "").ToLowerInvariant();
+
+            return error.Contains("verify-human")
+                || error.Contains("captcha")
+                || body.Contains("verify-human")
+                || body.Contains("cloudflareturnstile");
+        }
+
+        // Collect whatever the server said so a 401 is diagnosable from customer logs
+        internal static string DescribeAuthFailure(RestResponse<string> response)
+        {
+            var parts = new List<string>();
+
+            var error = SibHeader(response, "x-sib-err");
+            if (!error.IsNullOrEmpty())
+                parts.Add($"x-sib-err='{error}'");
+
+            var sibHeaders = response
+                .Headers.Where(h => IsSibHeader(h.Key) && !h.Key.Equals("x-sib-err", StringComparison.OrdinalIgnoreCase))
+                .Select(h => $"{h.Key}={h.Value}")
+                .ToArray();
+            if (sibHeaders.Length > 0)
+                parts.Add($"headers: {string.Join(", ", sibHeaders)}");
+
+            var body = (response.Content ?? "").Trim();
+            if (!body.IsNullOrEmpty())
+                parts.Add($"body: {(body.Length > 500 ? body.Substring(0, 500) + "..." : body)}");
+
+            return parts.Count == 0 ? "" : $" [{string.Join("; ", parts)}]";
+        }
+
+        // Header casing can differ between the direct connection and a proxy, so match case-insensitively.
+        internal static bool IsSibHeader(string name) => name.StartsWith("x-sib", StringComparison.OrdinalIgnoreCase);
+
+        internal static string SibHeader(RestResponse<string> response, string name)
+        {
+            return response.Headers.FirstOrDefault(h => h.Key.Equals(name, StringComparison.OrdinalIgnoreCase)).Value ?? "";
+        }
 
         private static BaseException MakeError(RestResponse response)
         {
