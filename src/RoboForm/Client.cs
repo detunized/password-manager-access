@@ -21,14 +21,16 @@ namespace PasswordManagerAccess.RoboForm
             // request of the session, including the ones for the shared folders below.
             var clientHeaders = ClientHeaders(clientInfo.DeviceId);
 
-            var loginRest = new RestClient(transport, LoginApiBaseUrl, defaultHeaders: clientHeaders);
-            var session = Login(clientInfo, ui, loginRest);
-
-            var rest = new RestClient(transport, ApiBaseUrl(clientInfo.Username), defaultHeaders: clientHeaders);
+            // The current account is addressed without an id in the path; the sib-auth cookie
+            // carries the identity. Used for login, received and logout.
+            var rest = new RestClient(transport, ApiBaseUrl, defaultHeaders: clientHeaders);
+            var session = Login(clientInfo, ui, rest);
             try
             {
-                // Open the main user's vault
-                var (accounts, privateKey) = OpenFolder(session, clientInfo.Password, "", rest);
+                // The vault blob is a path endpoint, so it stays on the scoped /rf-api/<username>/
+                // base. That form is verified; the unscoped one would double the slash.
+                var blobRest = new RestClient(transport, AccountApiBaseUrl(clientInfo.Username), defaultHeaders: clientHeaders);
+                var (accounts, privateKey) = OpenFolder(session, clientInfo.Password, "", blobRest);
 
                 // Open all the folders shared with the user
                 if (privateKey != null)
@@ -216,7 +218,7 @@ namespace PasswordManagerAccess.RoboForm
             var password = Crypto.DecryptRsaPkcs1(encryptedKey.Decode64(), privateKey).ToUtf8();
 
             // Each shared folder is like an independent vault with its own password
-            var rest = new RestClient(transport, ApiBaseUrl(info.Id), defaultHeaders: clientHeaders);
+            var rest = new RestClient(transport, AccountApiBaseUrl(info.Id), defaultHeaders: clientHeaders);
             return OpenFolder(session, password, info.Name ?? "-", rest).Accounts;
         }
 
@@ -363,14 +365,15 @@ namespace PasswordManagerAccess.RoboForm
             return $"SibAuth sid=\"{authInfo.Sid}\",data=\"{data}\"";
         }
 
-        internal static string ApiBaseUrl(string username)
-        {
-            var uriEncodedUsername = username.EncodeUri();
-            return $"https://online.roboform.com/rf-api/{uriEncodedUsername}";
-        }
+        // The base API URL for the current account. Identity is carried by the sib-auth session
+        // cookie, not the path, matching how the app addresses the logged in account.
+        internal const string ApiBaseUrl = "https://online.roboform.com/rf-api/";
 
-        // The new login endpoint (?login2) takes the account in the JSON body, not in the URL path.
-        internal const string LoginApiBaseUrl = "https://online.roboform.com/rf-api/";
+        // Scoped to a specific account by id: the current account's vault blob and the shared folders.
+        internal static string AccountApiBaseUrl(string accountId)
+        {
+            return $"https://online.roboform.com/rf-api/{accountId.EncodeUri()}";
+        }
 
         internal static string LoginBody(Credentials credentials)
         {

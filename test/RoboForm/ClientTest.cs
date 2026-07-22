@@ -17,12 +17,17 @@ namespace PasswordManagerAccess.Test.RoboForm
         {
             var rest = new RestFlow()
                 .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers)
+                .ExpectUrl("https://online.roboform.com/rf-api/?login2")
                 .Post("", cookies: Step2Cookies)
+                .ExpectUrl("https://online.roboform.com/rf-api/?login2")
                 .Get(GetBinaryFixture("main-folder-blob", "bin"))
+                .ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}/user-data.rfo")
                 .Get(GetFixture("two-and-one-unaccepted-shared-folders"))
+                .ExpectUrl("https://online.roboform.com/rf-api/?received")
                 .Get(GetBinaryFixture("shared-stuff-folder-blob", "bin"))
                 .Get(GetBinaryFixture("more-shared-stuff-folder-blob", "bin"))
-                .Post("");
+                .Post("")
+                .ExpectUrl("https://online.roboform.com/rf-api/?logout");
 
             var accounts = Client.OpenVault(new ClientInfo(TestData.Username, "Password123", TestData.DeviceId), null, rest);
 
@@ -90,9 +95,9 @@ namespace PasswordManagerAccess.Test.RoboForm
         [Fact]
         public void Logout_makes_POST_request_to_specific_url()
         {
-            var rest = new RestFlow().Post("").ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}?logout");
+            var rest = new RestFlow().Post("").ExpectUrl("https://online.roboform.com/rf-api/?logout");
 
-            Client.Logout(Session, rest.ToRestClient(BaseUrl));
+            Client.Logout(Session, rest.ToRestClient(UnscopedBaseUrl));
         }
 
         [Fact]
@@ -129,7 +134,7 @@ namespace PasswordManagerAccess.Test.RoboForm
         {
             var rest = new RestFlow().Get("".ToBytes()).ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}/user-data.rfo");
 
-            Client.GetBlob(Session, rest.ToRestClient(BaseUrl));
+            Client.GetBlob(Session, rest.ToRestClient(AccountBaseUrl));
         }
 
         [Fact]
@@ -165,11 +170,9 @@ namespace PasswordManagerAccess.Test.RoboForm
         [Fact]
         public void GetSharedFolderList_makes_GET_request_to_specific_url()
         {
-            var rest = new RestFlow()
-                .Get(GetFixture("two-shared-folders"))
-                .ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}?received");
+            var rest = new RestFlow().Get(GetFixture("two-shared-folders")).ExpectUrl("https://online.roboform.com/rf-api/?received");
 
-            Client.GetSharedFolderList(Session, rest.ToRestClient(BaseUrl));
+            Client.GetSharedFolderList(Session, rest.ToRestClient(UnscopedBaseUrl));
         }
 
         [Fact]
@@ -203,7 +206,7 @@ namespace PasswordManagerAccess.Test.RoboForm
                     "SibAuth realm=\"RoboForm Online Server\",data=\"biwsbj1sYXN0cGFzc" + "y5ydWJ5QGdtYWlsLmNvbSxyPS1EZUhSclpqQzhEWl8wZThSR3Npc2c=\""
                 );
 
-            Client.Step1(TestData.Credentials, new Client.OtpOptions(), rest.ToRestClient(LoginBaseUrl));
+            Client.Step1(TestData.Credentials, new Client.OtpOptions(), rest.ToRestClient(UnscopedBaseUrl));
         }
 
         [Fact]
@@ -242,7 +245,7 @@ namespace PasswordManagerAccess.Test.RoboForm
                         + "OHFIRi9nSGVSWXEyekhmZ0gxNmdJS05xdGFPak5rUjlrRTRrPQ==\""
                 );
 
-            Client.Step2(TestData.Credentials, new Client.OtpOptions(), TestData.AuthInfo, rest.ToRestClient(LoginBaseUrl));
+            Client.Step2(TestData.Credentials, new Client.OtpOptions(), TestData.AuthInfo, rest.ToRestClient(UnscopedBaseUrl));
         }
 
         [Fact]
@@ -474,8 +477,8 @@ namespace PasswordManagerAccess.Test.RoboForm
         // Data
         //
 
-        private const string BaseUrl = "https://online.roboform.com/rf-api/" + TestData.Username;
-        private const string LoginBaseUrl = "https://online.roboform.com/rf-api/";
+        private const string AccountBaseUrl = "https://online.roboform.com/rf-api/" + TestData.Username;
+        private const string UnscopedBaseUrl = "https://online.roboform.com/rf-api/";
         private const string SubAuth = "AQAUABAAdN_MjkCW";
         private const string SubDeviceId = "B972fc9818e7";
 
