@@ -607,6 +607,22 @@ namespace PasswordManagerAccess.Common
             );
         }
 
+        // Posts a raw string body with an exact Content-Type and no charset parameter. Some servers
+        // reject "application/json; charset=utf-8" that the regular StringContent constructor adds.
+        public RestResponse<string> PostRaw(
+            string endpoint,
+            string content,
+            string contentType,
+            HttpHeaders headers = null,
+            HttpCookies cookies = null
+        )
+        {
+            var stringContent = new StringContent(content);
+            stringContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(contentType);
+
+            return MakeRequest<string>(endpoint, HttpMethod.Post, stringContent, headers ?? NoHeaders, cookies ?? NoCookies, MaxRedirects);
+        }
+
         //
         // PUT
         //
