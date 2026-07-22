@@ -108,10 +108,14 @@ namespace PasswordManagerAccess.RoboForm
 
             // Should never happen really. But let's see just in case if we got logged in.
             if (shouldBeOtp.Session != null)
-                return sessionOrChannel.Session;
+                return shouldBeOtp.Session;
 
             // Ask the UI for the OTP
             var otp = ui.ProvideSecondFactorPassword(otpChannel);
+
+            // The UI returns null (or a blank code) when the user cancels the second factor prompt.
+            if (otp == null || otp.Password.IsNullOrEmpty())
+                throw new CanceledMultiFactorException("Second factor step was canceled by the user");
 
             // Step 3: Send the OTP.
             var shouldBeSession = PerformScramSequence(credentials, new OtpOptions(otpChannel, otp.Password, otp.RememberDevice), rest);

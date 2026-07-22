@@ -41,6 +41,53 @@ namespace PasswordManagerAccess.Test.RoboForm
         }
 
         [Fact]
+        public void Login_returns_session_when_second_sequence_unexpectedly_succeeds()
+        {
+            // Arrange: sequence 1 asks for the OTP channel, then sequence 2 (which should also ask
+            // for the OTP) unexpectedly returns a session. The session must be returned, not null.
+            var rest = new RestFlow()
+                .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers) // sequence 1, step 1
+                .Post("", HttpStatusCode.Unauthorized, headers: OtpRequestHeaders) // sequence 1, step 2 -> channel
+                .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers) // sequence 2, step 1
+                .Post("", cookies: Step2Cookies); // sequence 2, step 2 -> session
+
+            // Act
+            var session = Client.Login(TestData.Credentials, null, rest);
+
+            // Assert
+            Assert.Equal(SubAuth, session.Token);
+            Assert.Equal(SubDeviceId, session.DeviceId);
+        }
+
+        [Fact]
+        public void Login_throws_canceled_when_user_cancels_second_factor()
+        {
+            // Arrange: the flow reaches the OTP prompt and the UI returns null (user canceled).
+            var rest = new RestFlow()
+                .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers)
+                .Post("", HttpStatusCode.Unauthorized, headers: OtpRequestHeaders)
+                .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers)
+                .Post("", HttpStatusCode.Unauthorized, headers: OtpRequestHeaders);
+
+            // Act/Assert
+            Assert.Throws<CanceledMultiFactorException>(() => Client.Login(TestData.Credentials, new CancelingUi(), rest));
+        }
+
+        [Fact]
+        public void Login_throws_canceled_when_second_factor_code_is_blank()
+        {
+            // Arrange: same flow, but the UI returns a blank code (e.g. a non-interactive UI).
+            var rest = new RestFlow()
+                .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers)
+                .Post("", HttpStatusCode.Unauthorized, headers: OtpRequestHeaders)
+                .Post("", HttpStatusCode.Unauthorized, headers: Step1Headers)
+                .Post("", HttpStatusCode.Unauthorized, headers: OtpRequestHeaders);
+
+            // Act/Assert
+            Assert.Throws<CanceledMultiFactorException>(() => Client.Login(TestData.Credentials, new BlankOtpUi(), rest));
+        }
+
+        [Fact]
         public void Logout_makes_POST_request_to_specific_url()
         {
             var rest = new RestFlow().Post("").ExpectUrl($"https://online.roboform.com/rf-api/{TestData.Username}?logout");
@@ -299,6 +346,16 @@ namespace PasswordManagerAccess.Test.RoboForm
             Assert.Equal(b.Cookies, a.Cookies);
         }
 
+        private class CancelingUi : Ui
+        {
+            public override SecondFactorPassword ProvideSecondFactorPassword(string kind) => null;
+        }
+
+        private class BlankOtpUi : Ui
+        {
+            public override SecondFactorPassword ProvideSecondFactorPassword(string kind) => new SecondFactorPassword("", false);
+        }
+
         //
         // Data
         //
@@ -313,6 +370,8 @@ namespace PasswordManagerAccess.Test.RoboForm
         {
             ["WWW-Authenticate"] = TestData.EncodedAuthInfoHeader,
         };
+
+        private static readonly Dictionary<string, string> OtpRequestHeaders = new Dictionary<string, string> { ["x-sib-auth-alt-otp"] = "email" };
 
         private static readonly Dictionary<string, string> Step2Cookies = new Dictionary<string, string>
         {
