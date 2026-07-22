@@ -50,8 +50,16 @@ namespace PasswordManagerAccess.RoboForm
                 var parsedData = data.Split(',').Select(ParseAuthInfoParam).ToDictionary(i => i.Key, i => i.Value);
 
                 var isMd5 = false;
-                if (parsedData.ContainsKey("o"))
-                    isMd5 = parsedData["o"].Contains("pwdMD5");
+                if (parsedData.TryGetValue("o", out var options))
+                {
+                    // We only support the default (SHA-256) suite and pwdMD5. Reject anything else.
+                    isMd5 = options switch
+                    {
+                        "" => false,
+                        "pwdMD5" => true,
+                        _ => throw new UnsupportedFeatureException($"SCRAM algorithm '{options}' is not supported"),
+                    };
+                }
 
                 return new AuthInfo(
                     sid: sid,

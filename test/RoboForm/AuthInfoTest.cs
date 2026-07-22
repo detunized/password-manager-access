@@ -76,13 +76,23 @@ namespace PasswordManagerAccess.Test.RoboForm
             Exceptions.AssertThrowsInternalError(() => AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data.ToBase64()}\""), "Invalid auth info");
         }
 
-        [Fact]
-        public void ParseAuthInfo_sets_is_md5_flag()
+        [Theory]
+        [InlineData("r=nonce,s=c2FsdA==,i=1337", false)] // no o (default SHA-256)
+        [InlineData("r=nonce,s=c2FsdA==,i=1337,o=", false)] // empty o (default SHA-256)
+        [InlineData("r=nonce,s=c2FsdA==,i=1337,o=pwdMD5", true)] // pwdMD5
+        public void ParseAuthInfo_sets_is_md5_flag_for_supported_algorithms(string data, bool expectedIsMd5)
         {
-            var data = "r=nonce,s=c2FsdA==,i=1337,o=pwdMD5".ToBase64();
-            var info = AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data}\"");
+            var info = AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data.ToBase64()}\"");
 
-            Assert.True(info.IsMd5);
+            Assert.Equal(expectedIsMd5, info.IsMd5);
+        }
+
+        [Fact]
+        public void ParseAuthInfo_throws_on_unsupported_algorithm()
+        {
+            var data = "r=nonce,s=c2FsdA==,i=1337,o=s256ps512".ToBase64();
+
+            Exceptions.AssertThrowsUnsupportedFeature(() => AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data}\""), "not supported");
         }
     }
 }
