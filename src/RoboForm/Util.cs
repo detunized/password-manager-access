@@ -41,7 +41,7 @@ namespace PasswordManagerAccess.RoboForm
 
         public static byte[] ComputeClientKey(string password, AuthInfo authInfo)
         {
-            return Crypto.HmacSha256(HashPassword(password, authInfo), "Client Key".ToBytes());
+            return Hmac(authInfo.Algorithm, HashPassword(password, authInfo), "Client Key".ToBytes());
         }
 
         //
@@ -51,10 +51,25 @@ namespace PasswordManagerAccess.RoboForm
         internal static byte[] HashPassword(string password, AuthInfo authInfo)
         {
             var passwordBytes = password.ToBytes();
-            if (authInfo.IsMd5)
+            if (authInfo.Algorithm == ScramAlgorithm.Md5Sha256)
                 passwordBytes = Crypto.Md5(passwordBytes);
 
-            return Pbkdf2.GenerateSha256(passwordBytes, authInfo.Salt, authInfo.IterationCount, 32);
+            // The PBKDF2 output stays 32 bytes for every suite; only the PRF differs.
+            return authInfo.Algorithm == ScramAlgorithm.Sha512
+                ? Pbkdf2.GenerateSha512(passwordBytes, authInfo.Salt, authInfo.IterationCount, 32)
+                : Pbkdf2.GenerateSha256(passwordBytes, authInfo.Salt, authInfo.IterationCount, 32);
+        }
+
+        // The SCRAM HMAC and hash follow the negotiated suite. Under SHA-512 the keys and proof
+        // become 64 bytes, so nothing may assume 32.
+        internal static byte[] Hmac(ScramAlgorithm algorithm, byte[] key, byte[] message)
+        {
+            return algorithm == ScramAlgorithm.Sha512 ? Crypto.HmacSha512(key, message) : Crypto.HmacSha256(key, message);
+        }
+
+        internal static byte[] Hash(ScramAlgorithm algorithm, byte[] message)
+        {
+            return algorithm == ScramAlgorithm.Sha512 ? Crypto.Sha512(message) : Crypto.Sha256(message);
         }
     }
 }

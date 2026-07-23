@@ -9,6 +9,14 @@ using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.RoboForm
 {
+    // The server selects the SCRAM suite per account via the o= options field.
+    internal enum ScramAlgorithm
+    {
+        Sha256, // default (no o=)
+        Md5Sha256, // o=pwdMD5: MD5 pre-hash, then SHA-256
+        Sha512, // o=s256ps512
+    }
+
     internal class AuthInfo
     {
         public readonly string Sid;
@@ -16,16 +24,16 @@ namespace PasswordManagerAccess.RoboForm
         public readonly string Nonce;
         public readonly byte[] Salt;
         public readonly int IterationCount;
-        public readonly bool IsMd5;
+        public readonly ScramAlgorithm Algorithm;
 
-        public AuthInfo(string sid, string data, string nonce, byte[] salt, int iterationCount, bool isMd5)
+        public AuthInfo(string sid, string data, string nonce, byte[] salt, int iterationCount, ScramAlgorithm algorithm)
         {
             Sid = sid;
             Data = data;
             Nonce = nonce;
             Salt = salt;
             IterationCount = iterationCount;
-            IsMd5 = isMd5;
+            Algorithm = algorithm;
         }
 
         public static AuthInfo Parse(string encoded)
@@ -49,25 +57,13 @@ namespace PasswordManagerAccess.RoboForm
 
                 var parsedData = data.Split(',').Select(ParseAuthInfoParam).ToDictionary(i => i.Key, i => i.Value);
 
-                var isMd5 = false;
-                if (parsedData.TryGetValue("o", out var options))
-                {
-                    // We only support the default (SHA-256) suite and pwdMD5. Reject anything else.
-                    isMd5 = options switch
-                    {
-                        "" => false,
-                        "pwdMD5" => true,
-                        _ => throw new UnsupportedFeatureException($"SCRAM algorithm '{options}' is not supported"),
-                    };
-                }
-
                 return new AuthInfo(
                     sid: sid,
                     data: data,
                     nonce: parsedData["r"],
                     salt: parsedData["s"].Decode64(),
                     iterationCount: Int32.Parse(parsedData["i"]),
-                    isMd5: isMd5
+                    algorithm: ParseAlgorithm(parsedData.GetValueOrDefault("o", ""))
                 );
             }
             catch (KeyNotFoundException)
@@ -99,6 +95,18 @@ namespace PasswordManagerAccess.RoboForm
                 throw MakeError("Invalid auth info parameter format");
 
             return new KeyValuePair<string, string>(m.Groups[1].Value, m.Groups[2].Value);
+        }
+
+        // We only support the default (SHA-256) suite, pwdMD5 and s256ps512. Reject anything else.
+        internal static ScramAlgorithm ParseAlgorithm(string options)
+        {
+            return options switch
+            {
+                "" => ScramAlgorithm.Sha256,
+                "pwdMD5" => ScramAlgorithm.Md5Sha256,
+                "s256ps512" => ScramAlgorithm.Sha512,
+                _ => throw new UnsupportedFeatureException($"SCRAM algorithm '{options}' is not supported"),
+            };
         }
 
         //

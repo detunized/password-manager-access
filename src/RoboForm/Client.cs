@@ -348,7 +348,7 @@ namespace PasswordManagerAccess.RoboForm
         internal static string Step2AuthorizationHeader(Credentials credentials, AuthInfo authInfo)
         {
             var clientKey = Util.ComputeClientKey(credentials.Password, authInfo);
-            var clientHash = Crypto.Sha256(clientKey);
+            var storedKey = Util.Hash(authInfo.Algorithm, clientKey);
 
             var hashingMaterial = string.Format(
                 "n={0},r={1},{2},c=biws,r={3}",
@@ -358,8 +358,8 @@ namespace PasswordManagerAccess.RoboForm
                 authInfo.Nonce
             );
 
-            var hashed = Crypto.HmacSha256(clientHash, hashingMaterial.ToBytes());
-            var proof = clientKey.Zip(hashed, (a, b) => (byte)(a ^ b)).ToArray().ToBase64();
+            var signature = Util.Hmac(authInfo.Algorithm, storedKey, hashingMaterial.ToBytes());
+            var proof = clientKey.Zip(signature, (a, b) => (byte)(a ^ b)).ToArray().ToBase64();
             var data = $"c=biws,r={authInfo.Nonce},p={proof}".ToBase64();
 
             return $"SibAuth sid=\"{authInfo.Sid}\",data=\"{data}\"";

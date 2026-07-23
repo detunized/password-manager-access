@@ -51,6 +51,27 @@ namespace PasswordManagerAccess.Test.RoboForm
         }
 
         [Fact]
+        public void ComputeClientKey_returns_key_for_md5_algorithm()
+        {
+            var authInfo = new AuthInfo("sid", "data", "nonce", TestData.AuthInfo.Salt, TestData.AuthInfo.IterationCount, ScramAlgorithm.Md5Sha256);
+
+            // PBKDF2-SHA256 over MD5(password), then HMAC-SHA256
+            Assert.Equal("zScKX4nC4QUZ5bLNdFp/NiZGlRDbFnMqCzC9iF9UDvU=".Decode64(), Util.ComputeClientKey(TestData.Password, authInfo));
+        }
+
+        [Fact]
+        public void ComputeClientKey_returns_64_byte_key_for_sha512_algorithm()
+        {
+            var authInfo = new AuthInfo("sid", "data", "nonce", TestData.AuthInfo.Salt, TestData.AuthInfo.IterationCount, ScramAlgorithm.Sha512);
+
+            var key = Util.ComputeClientKey(TestData.Password, authInfo);
+
+            // PBKDF2-SHA512, then HMAC-SHA512
+            Assert.Equal("4yCGA5X3GWGlLESn73OydlBuUCqvq6yQquZ81D4tIfVcM4e7nGgzzwWuvP5pO1uP/AEfXRhRxD2TgQWoQnVLkw==".Decode64(), key);
+            Assert.Equal(64, key.Length);
+        }
+
+        [Fact]
         public void HashPassword_returns_hashed_password()
         {
             // TODO: Generate a test case with MD5

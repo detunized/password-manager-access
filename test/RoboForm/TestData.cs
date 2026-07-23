@@ -25,7 +25,7 @@ namespace PasswordManagerAccess.Test.RoboForm
             nonce: "-DeHRrZjC8DZ_0e8RGsisgM2-tjgf-60m--FBhLQ26tg",
             salt: "A+Ft8UM674OZOOjUjXCdbw==".Decode64(),
             iterationCount: 4096,
-            isMd5: false
+            algorithm: ScramAlgorithm.Sha256
         );
     }
 }

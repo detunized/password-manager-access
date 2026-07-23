@@ -12,14 +12,14 @@ namespace PasswordManagerAccess.Test.RoboForm
         [Fact]
         public void Properties_are_set()
         {
-            var info = new AuthInfo("sid", "data", "nonce", "salt".ToBytes(), 1337, true);
+            var info = new AuthInfo("sid", "data", "nonce", "salt".ToBytes(), 1337, ScramAlgorithm.Md5Sha256);
 
             Assert.Equal("sid", info.Sid);
             Assert.Equal("data", info.Data);
             Assert.Equal("nonce", info.Nonce);
             Assert.Equal("salt".ToBytes(), info.Salt);
             Assert.Equal(1337, info.IterationCount);
-            Assert.True(info.IsMd5);
+            Assert.Equal(ScramAlgorithm.Md5Sha256, info.Algorithm);
         }
 
         [Fact]
@@ -32,7 +32,7 @@ namespace PasswordManagerAccess.Test.RoboForm
             Assert.Equal(TestData.AuthInfo.Nonce, info.Nonce);
             Assert.Equal(TestData.AuthInfo.Salt, info.Salt);
             Assert.Equal(TestData.AuthInfo.IterationCount, info.IterationCount);
-            Assert.Equal(TestData.AuthInfo.IsMd5, info.IsMd5);
+            Assert.Equal(TestData.AuthInfo.Algorithm, info.Algorithm);
         }
 
         [Fact]
@@ -76,23 +76,41 @@ namespace PasswordManagerAccess.Test.RoboForm
             Exceptions.AssertThrowsInternalError(() => AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data.ToBase64()}\""), "Invalid auth info");
         }
 
-        [Theory]
-        [InlineData("r=nonce,s=c2FsdA==,i=1337", false)] // no o (default SHA-256)
-        [InlineData("r=nonce,s=c2FsdA==,i=1337,o=", false)] // empty o (default SHA-256)
-        [InlineData("r=nonce,s=c2FsdA==,i=1337,o=pwdMD5", true)] // pwdMD5
-        public void ParseAuthInfo_sets_is_md5_flag_for_supported_algorithms(string data, bool expectedIsMd5)
+        [Fact]
+        public void ParseAuthInfo_parses_sha256_when_o_is_absent()
         {
-            var info = AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data.ToBase64()}\"");
+            Assert.Equal(ScramAlgorithm.Sha256, AlgorithmOf("r=nonce,s=c2FsdA==,i=1337"));
+        }
 
-            Assert.Equal(expectedIsMd5, info.IsMd5);
+        [Fact]
+        public void ParseAuthInfo_parses_sha256_when_o_is_empty()
+        {
+            Assert.Equal(ScramAlgorithm.Sha256, AlgorithmOf("r=nonce,s=c2FsdA==,i=1337,o="));
+        }
+
+        [Fact]
+        public void ParseAuthInfo_parses_md5()
+        {
+            Assert.Equal(ScramAlgorithm.Md5Sha256, AlgorithmOf("r=nonce,s=c2FsdA==,i=1337,o=pwdMD5"));
+        }
+
+        [Fact]
+        public void ParseAuthInfo_parses_sha512()
+        {
+            Assert.Equal(ScramAlgorithm.Sha512, AlgorithmOf("r=nonce,s=c2FsdA==,i=1337,o=s256ps512"));
         }
 
         [Fact]
         public void ParseAuthInfo_throws_on_unsupported_algorithm()
         {
-            var data = "r=nonce,s=c2FsdA==,i=1337,o=s256ps512".ToBase64();
+            var data = "r=nonce,s=c2FsdA==,i=1337,o=somethingnew".ToBase64();
 
             Exceptions.AssertThrowsUnsupportedFeature(() => AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data}\""), "not supported");
+        }
+
+        private static ScramAlgorithm AlgorithmOf(string data)
+        {
+            return AuthInfo.Parse($"SibAuth sid=\"sid\",data=\"{data.ToBase64()}\"").Algorithm;
         }
     }
 }
