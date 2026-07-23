@@ -1,5 +1,8 @@
 # Changelog
 
+## 35.1.0
+  - RoboForm: fixed logins and vault access that had stopped working, including email two-factor
+
 ## 35.0.1
   - Duo: fixed login failures on newer Duo setups
   - Dashlane: fixed logins for accounts using app-based two-factor that had stopped working
