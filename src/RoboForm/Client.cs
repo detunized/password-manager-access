@@ -323,6 +323,11 @@ namespace PasswordManagerAccess.RoboForm
             if (!response.IsSuccessful)
                 throw MakeError(response);
 
+            // TODO: Verify the server final message (x-sib-auth-finalmessage) to complete the mutual
+            //       SCRAM handshake (#47). Its v= must equal HMAC(serverKey, authMessage), where
+            //       serverKey = HMAC(saltedPassword, "Server Key"). The app enforces it only for
+            //       roboform.com/roboform.eu hosts.
+
             var auth = response.Cookies.GetOrDefault("sib-auth", "");
             if (auth.IsNullOrEmpty())
                 throw new InternalErrorException("'sib-auth' cookie wasn't found in the response");
