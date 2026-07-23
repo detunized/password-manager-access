@@ -34,6 +34,15 @@ namespace PasswordManagerAccess.Test.RoboForm
             Assert.Equal(expected, Util.EscapeUserName(name));
         }
 
+        [Theory]
+        [InlineData("abcXYZ019-_", "abcXYZ019-_")] // URL-safe base64 is already in range
+        [InlineData("a,b", "a~b")] // comma becomes ~
+        [InlineData(" ", "~")] // below '!' folds up into range
+        public void MakeNonceValid_folds_into_printable_ascii_without_comma(string nonce, string expected)
+        {
+            Assert.Equal(expected, Util.MakeNonceValid(nonce));
+        }
+
         [Fact]
         public void ComputeClientKey_returns_key()
         {

@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System.Linq;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.RoboForm
@@ -20,6 +21,22 @@ namespace PasswordManagerAccess.RoboForm
         public static string EscapeUserName(string name)
         {
             return name.Replace("=", "=3D").Replace(",", "=2C");
+        }
+
+        // The SCRAM client nonce must be printable ASCII ('!' to '~') with no comma, which is the
+        // attribute separator. URL-safe base64 already satisfies this, so this only guards against a
+        // future change to nonce generation producing an unparseable message. (auth.pretty.js)
+        public static string MakeNonceValid(string nonce)
+        {
+            const int lo = '!';
+            const int span = '~' - '!' + 1;
+            var folded = nonce.Select(c =>
+            {
+                var mapped = (char)(((c - lo) % span + span) % span + lo);
+                return mapped == ',' ? '~' : mapped;
+            });
+
+            return new string(folded.ToArray());
         }
 
         public static byte[] ComputeClientKey(string password, AuthInfo authInfo)
