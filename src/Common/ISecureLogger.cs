@@ -98,14 +98,27 @@ internal class TaggedLogger(string tag, ISecureLogger logger) : ICensoredLogger
                 if (index == -1)
                     break;
 
-                message = message.Remove(index, filter.Length).Insert(index, new string('*', filter.Length));
+                var masked = Mask(message.Substring(index, filter.Length));
+                message = message.Remove(index, filter.Length).Insert(index, masked);
                 start = index + filter.Length;
             }
         }
 
         foreach (var filter in _regexFilters)
-            message = filter.Replace(message, m => new string('*', m.Length));
+            message = filter.Replace(message, m => Mask(m.Value));
 
         return message;
+    }
+
+    // Replaces the middle of a value with '*', keeping a few characters at each end so a censored
+    // entry stays identifiable in the logs. Short values are fully masked so nothing meaningful leaks.
+    internal static string Mask(string value)
+    {
+        const int edge = 3;
+
+        if (value.Length <= 2 * edge + 2)
+            return new string('*', value.Length);
+
+        return value.Substring(0, edge) + new string('*', value.Length - 2 * edge) + value.Substring(value.Length - edge);
     }
 }
