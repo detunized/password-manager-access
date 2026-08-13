@@ -1,5 +1,19 @@
 # Upgrade notes
 
+## To 35.2.0
+
+### RoboForm
+
+Backwards compatible. `Vault.Open` gained an optional `ISecureLogger` parameter for capturing the
+(censored) request and response traffic. Existing callers are unaffected; pass a logger to enable
+it:
+
+```cs
+var vault = Vault.Open(username, password, deviceId, ui, new MyLogger());
+```
+
+Credentials and session secrets are censored before they reach the logger.
+
 ## To 35.0.0
 
 ### Dashlane

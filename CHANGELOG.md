@@ -1,5 +1,9 @@
 # Changelog
 
+## 35.2.0
+  - RoboForm: added optional request/response logging via a new `ISecureLogger` parameter on
+    `Vault.Open`. Credentials and session secrets are censored
+
 ## 35.1.0
   - RoboForm: fixed logins and vault access that had stopped working, including email two-factor
 
