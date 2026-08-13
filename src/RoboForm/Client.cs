@@ -15,34 +15,78 @@ namespace PasswordManagerAccess.RoboForm
 
     internal static class Client
     {
-        public static Account[] OpenVault(ClientInfo clientInfo, Ui ui, IRestTransport transport)
+        public static Account[] OpenVault(ClientInfo clientInfo, Ui ui, IRestTransport transport, ISecureLogger logger = null)
         {
+            // Request/response logging is enabled only when the caller supplies a logger. The tagged
+            // logger censors credentials and session secrets before anything reaches the caller's sink.
+            var log = logger == null ? null : MakeLogger(logger, clientInfo);
+
             // The client identity headers are gated by the server and must be identical on every
             // request of the session, including the ones for the shared folders below.
             var clientHeaders = ClientHeaders(clientInfo.DeviceId);
 
-            // The current account is addressed without an id in the path; the sib-auth cookie
-            // carries the identity. Used for login, received and logout.
-            var rest = new RestClient(transport, ApiBaseUrl, defaultHeaders: clientHeaders);
-            var session = Login(clientInfo, ui, rest);
             try
             {
-                // The vault blob is a path endpoint, so it stays on the scoped /rf-api/<username>/
-                // base. That form is verified; the unscoped one would double the slash.
-                var blobRest = new RestClient(transport, AccountApiBaseUrl(clientInfo.Username), defaultHeaders: clientHeaders);
-                var (accounts, privateKey) = OpenFolder(session, clientInfo.Password, "", blobRest);
+                // The current account is addressed without an id in the path; the sib-auth cookie
+                // carries the identity. Used for login, received and logout.
+                var rest = new RestClient(transport, ApiBaseUrl, defaultHeaders: clientHeaders, logger: log);
+                var session = Login(clientInfo, ui, rest);
+                try
+                {
+                    // The vault blob is a path endpoint, so it stays on the scoped /rf-api/<username>/
+                    // base. That form is verified; the unscoped one would double the slash.
+                    var blobRest = new RestClient(transport, AccountApiBaseUrl(clientInfo.Username), defaultHeaders: clientHeaders, logger: log);
+                    var (accounts, privateKey) = OpenFolder(session, clientInfo.Password, "", blobRest);
 
-                // Open all the folders shared with the user
-                if (privateKey != null)
-                    foreach (var info in GetSharedFolderList(session, rest))
-                        accounts.AddRange(OpenSharedFolder(info, session, privateKey.Value, clientHeaders, transport));
+                    // Open all the folders shared with the user
+                    if (privateKey != null)
+                        foreach (var info in GetSharedFolderList(session, rest))
+                            accounts.AddRange(OpenSharedFolder(info, session, privateKey.Value, clientHeaders, transport, log));
 
-                return accounts.ToArray();
+                    return accounts.ToArray();
+                }
+                finally
+                {
+                    Logout(session, rest);
+                }
             }
-            finally
+            catch (BaseException e)
             {
-                Logout(session, rest);
+                // Attach the captured traffic so the caller can surface it with the failure.
+                if (log != null)
+                    e.Log = log.Entries;
+
+                throw;
             }
+        }
+
+        // Builds a tagged logger that scrubs credentials and session secrets from the logged
+        // request/response traffic while leaving the non-sensitive protocol fields (status codes,
+        // endpoints, x-sib-* headers) visible for debugging.
+        internal static TaggedLogger MakeLogger(ISecureLogger logger, ClientInfo clientInfo)
+        {
+            var log = new TaggedLogger("RoboForm", logger);
+
+            log.AddFilter(clientInfo.Username);
+            log.AddFilter(clientInfo.Username.EncodeUri());
+            log.AddFilter(clientInfo.Username.EncodeUriData());
+            log.AddFilter(clientInfo.Password);
+            log.AddFilter(clientInfo.DeviceId);
+
+            // The SibAuth Authorization payload is base64 that embeds the username, nonce and client proof.
+            log.AddRegexFilter("(?<=data=\")[^\"]+");
+
+            // Session and device cookies, in case they ever surface in the logged headers.
+            log.AddRegexFilter("(?<=sib-auth=)[^;\\s]+");
+            log.AddRegexFilter("(?<=sib-deviceid=)[^;\\s]+");
+
+            // Secrets and PII carried in the login response body: the session token, the client key
+            // and the account holder name.
+            log.AddRegexFilter("(?<=\"login\":\")[^\"]+");
+            log.AddRegexFilter("(?<=\"clientKey\":\")[^\"]+");
+            log.AddRegexFilter("(?<=\"name\":\")[^\"]+");
+
+            return log;
         }
 
         //
@@ -205,7 +249,8 @@ namespace PasswordManagerAccess.RoboForm
             Session session,
             RSAParameters privateKey,
             IReadOnlyDictionary<string, string> clientHeaders,
-            IRestTransport transport
+            IRestTransport transport,
+            ISimpleLogger logger = null
         )
         {
             if (!info.Accepted)
@@ -218,7 +263,7 @@ namespace PasswordManagerAccess.RoboForm
             var password = Crypto.DecryptRsaPkcs1(encryptedKey.Decode64(), privateKey).ToUtf8();
 
             // Each shared folder is like an independent vault with its own password
-            var rest = new RestClient(transport, AccountApiBaseUrl(info.Id), defaultHeaders: clientHeaders);
+            var rest = new RestClient(transport, AccountApiBaseUrl(info.Id), defaultHeaders: clientHeaders, logger: logger);
             return OpenFolder(session, password, info.Name ?? "-", rest).Accounts;
         }
 

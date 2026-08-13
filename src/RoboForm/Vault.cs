@@ -13,12 +13,13 @@ namespace PasswordManagerAccess.RoboForm
         // store it and reuse later on subsequent logins.
         // Calling Vault.Open(username, password, Vault.GenerateRandomDeviceId(), ui) is
         // not a good idea. See bellow.
-        public static Vault Open(string username, string password, string deviceId, Ui ui)
+        // Pass a logger to record the (censored) request/response traffic for debugging.
+        public static Vault Open(string username, string password, string deviceId, Ui ui, ISecureLogger logger = null)
         {
             var clientInfo = new ClientInfo(username: username, password: password, deviceId: deviceId);
             using var transport = new RestTransport();
 
-            return Open(clientInfo, ui, transport);
+            return Open(clientInfo, ui, transport, logger);
         }
 
         // Generates a random device id that should be used with every new device.
@@ -36,9 +37,9 @@ namespace PasswordManagerAccess.RoboForm
         // Internal
         //
 
-        internal static Vault Open(ClientInfo clientInfo, Ui ui, IRestTransport transport)
+        internal static Vault Open(ClientInfo clientInfo, Ui ui, IRestTransport transport, ISecureLogger logger = null)
         {
-            return new Vault(Client.OpenVault(clientInfo, ui, transport));
+            return new Vault(Client.OpenVault(clientInfo, ui, transport, logger));
         }
 
         //
