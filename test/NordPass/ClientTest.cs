@@ -792,6 +792,24 @@ public class ClientTest : TestBase
     }
 
     [Fact]
+    public void DecryptVault_decrypts_shared_item_moved_to_personal_folder()
+    {
+        // Arrange
+        var (identityKey, items) = LoadVaultFixture("identities", "vault-items-shared-item-in-personal-folder");
+
+        // Act
+        var vault = Client.DecryptVault(MasterPassword, identityKey, items, null);
+
+        // Assert
+        var account = vault.Accounts.Single(a => a.Id == "7532ed84-1baf-4f68-bbf1-406955bbeb14");
+        account.Name.ShouldBe("Shared with external");
+        account.Username.ShouldBe("blah");
+        account.Password.ShouldBe("blahblah");
+        account.Url.ShouldBe("https://blah.com");
+        account.Path.ShouldBe("From external");
+    }
+
+    [Fact]
     public async Task OpenVault_shared_account_with_valid_access_token()
     {
         // Arrange
