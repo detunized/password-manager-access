@@ -810,6 +810,23 @@ public class ClientTest : TestBase
     }
 
     [Fact]
+    public void DecryptVault_uses_identity_secret_for_split_secret_item_in_legacy_folder()
+    {
+        // Arrange
+        var (identityKey, items) = LoadVaultFixture("identities", "vault-items-shared-item-in-personal-folder");
+        var itemIndex = Array.FindIndex(items, i => i.ItemId == "7532ed84-1baf-4f68-bbf1-406955bbeb14");
+        items[itemIndex] = items[itemIndex] with { Keys = [] };
+
+        // Act
+        var vault = Client.DecryptVault(MasterPassword, identityKey, items, null);
+
+        // Assert
+        var account = vault.Accounts.Single(a => a.Id == "7532ed84-1baf-4f68-bbf1-406955bbeb14");
+        account.Password.ShouldBe("blahblah");
+        account.Path.ShouldBe("From external");
+    }
+
+    [Fact]
     public async Task OpenVault_shared_account_with_valid_access_token()
     {
         // Arrange

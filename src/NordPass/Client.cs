@@ -257,22 +257,7 @@ public static class Client
         foreach (var item in itemsById.Values)
         {
             if (item.ItemKey != null)
-            {
                 keychain.Add(item.ItemId, item.ItemKey.FolderId, item.ItemKey.EncryptedItemPrivateKey, item.ItemKey.EncryptedSecretPrivateKey);
-
-                // NordPass can move an externally shared item into a personal folder while
-                // leaving its secret key encrypted with the identity root. The regular item key
-                // is re-encrypted with the folder key, so the two halves need different parents.
-                // Keep the folder path for display and try the split parentage for shared items.
-                if (item.ItemKey.FolderId != null && item.Keys is { Length: > 0 })
-                    keychain.Add(
-                        item.ItemId,
-                        item.ItemKey.FolderId,
-                        null,
-                        item.ItemKey.EncryptedItemPrivateKey,
-                        item.ItemKey.EncryptedSecretPrivateKey
-                    );
-            }
 
             if (item.Keys != null)
                 foreach (var k in item.Keys.Where(k => k.DeletedAt == null))

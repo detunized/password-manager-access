@@ -11,10 +11,9 @@ namespace PasswordManagerAccess.NordPass;
 
 internal record KeyPair(byte[] Public, byte[] Private);
 
-internal record KeySet(KeyPair Regular, KeyPair Secret)
+internal record KeySet(KeyPair Regular, KeyPair? SplitSecret)
 {
-    public KeySet(KeyPair regular)
-        : this(regular, regular) { }
+    public KeyPair Secret => SplitSecret ?? Regular;
 }
 
 // A key store that lazily decrypts keys on demand by walking up the parent chain.
@@ -24,15 +23,10 @@ internal class Keychain(KeyPair root)
 {
     public void Add(string id, string? parentId, string encryptedPrivateKey, string? encryptedSecretPrivateKey)
     {
-        Add(id, parentId, parentId, encryptedPrivateKey, encryptedSecretPrivateKey);
-    }
-
-    public void Add(string id, string? parentId, string? secretParentId, string encryptedPrivateKey, string? encryptedSecretPrivateKey)
-    {
         if (!_entries.TryGetValue(id, out var list))
             _entries[id] = list = [];
 
-        list.Add(new Entry(parentId, secretParentId, encryptedPrivateKey, encryptedSecretPrivateKey));
+        list.Add(new Entry(parentId, encryptedPrivateKey, encryptedSecretPrivateKey));
     }
 
     public KeySet? Get(string id)
@@ -58,21 +52,17 @@ internal class Keychain(KeyPair root)
                 var regular = DecryptKeyPair(parent.Regular, entry.EncryptedPrivateKeyBase64);
 
                 // Secret keys are optional. It's only available for encryption version 1.1.0+. It encrypts the secret part of data.
-                var secret = regular;
+                KeyPair? splitSecret = null;
                 if (entry.EncryptedSecretPrivateKeyBase64 != null)
                 {
-                    var secretParent =
-                        entry.SecretParentId == entry.ParentId ? parent
-                        : entry.SecretParentId == null ? _root
-                        : Get(entry.SecretParentId);
-                    if (secretParent == null)
-                        continue;
-
-                    secret = DecryptKeyPair(secretParent.Secret, entry.EncryptedSecretPrivateKeyBase64);
+                    // Legacy folders have no split-secret key pair. NordPass encrypts a split-secret child's
+                    // secret key with the identity root in that case, while its regular key still uses the folder.
+                    var secretParent = parent.SplitSecret ?? _root.Secret;
+                    splitSecret = DecryptKeyPair(secretParent, entry.EncryptedSecretPrivateKeyBase64);
                 }
 
                 // Update cache
-                entry.Decrypted = new KeySet(regular, secret);
+                entry.Decrypted = new KeySet(regular, splitSecret);
 
                 return entry.Decrypted;
             }
@@ -99,12 +89,12 @@ internal class Keychain(KeyPair root)
     // Data
     //
 
-    private record Entry(string? ParentId, string? SecretParentId, string EncryptedPrivateKeyBase64, string? EncryptedSecretPrivateKeyBase64)
+    private record Entry(string? ParentId, string EncryptedPrivateKeyBase64, string? EncryptedSecretPrivateKeyBase64)
     {
         // Cached decrypted keys, null until decrypted for the first time.
         internal KeySet? Decrypted { get; set; }
     }
 
-    private readonly KeySet _root = new(root);
+    private readonly KeySet _root = new(root, null);
     private readonly Dictionary<string, List<Entry>> _entries = new();
 }
