@@ -190,15 +190,6 @@ namespace PasswordManagerAccess.ProtonPass
             var sessionId = await storage.LoadString("session-id", cancellationToken).ConfigureAwait(false);
             var accessToken = await storage.LoadString("access-token", cancellationToken).ConfigureAwait(false);
             var refreshToken = await storage.LoadString("refresh-token", cancellationToken).ConfigureAwait(false);
-            var humanVerificationTokenType = await storage.LoadString("human-verification-token-type", cancellationToken).ConfigureAwait(false);
-            var humanVerificationToken = await storage.LoadString("human-verification-token", cancellationToken).ConfigureAwait(false);
-
-            // TODO: Do we need to store this and use it again the next time?
-            if (!humanVerificationTokenType.IsNullOrEmpty() && !humanVerificationToken.IsNullOrEmpty())
-            {
-                rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token-Type", humanVerificationTokenType);
-                rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token", humanVerificationToken);
-            }
 
             // Either it's the first time we're running or the storage is corrupted. We need to start from scratch.
             if (sessionId.IsNullOrEmpty() || accessToken.IsNullOrEmpty() || refreshToken.IsNullOrEmpty())
@@ -371,13 +362,16 @@ namespace PasswordManagerAccess.ProtonPass
                     // They need to be saved for the next sessions.
                     await StoreSession(auth.SessionId, auth.AccessToken, auth.RefreshToken, storage, cancellationToken).ConfigureAwait(false);
 
+                    rest.RemoveHeader("X-Pm-Human-Verification-Token-Type");
+                    rest.RemoveHeader("X-Pm-Human-Verification-Token");
+
                     // Done
                     return;
                 }
                 catch (NeedCaptchaException e)
                 {
-                    // Wipe the old HV token, it clearly didn't work
-                    await StoreHumanVerificationToken(null, null, storage, cancellationToken).ConfigureAwait(false);
+                    rest.RemoveHeader("X-Pm-Human-Verification-Token-Type");
+                    rest.RemoveHeader("X-Pm-Human-Verification-Token");
 
                     // TODO: Support other types of human verification
                     var result = await ui.SolveCaptcha(e.Url, e.HumanVerificationToken, cancellationToken).ConfigureAwait(false);
@@ -389,8 +383,6 @@ namespace PasswordManagerAccess.ProtonPass
                     // Failed or something went wrong
                     if (!result.Solved)
                         throw new InternalErrorException("CAPTCHA verification failed");
-
-                    await StoreHumanVerificationToken("captcha", result.Token, storage, cancellationToken).ConfigureAwait(false);
 
                     // Update the HV token
                     rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token-Type", "captcha");
@@ -566,17 +558,6 @@ namespace PasswordManagerAccess.ProtonPass
             await storage.StoreString("session-id", sessionId, cancellationToken).ConfigureAwait(false);
             await storage.StoreString("access-token", accessToken, cancellationToken).ConfigureAwait(false);
             await storage.StoreString("refresh-token", refreshToken, cancellationToken).ConfigureAwait(false);
-        }
-
-        internal static async Task StoreHumanVerificationToken(
-            string? tokenType,
-            string? token,
-            IAsyncSecureStorage storage,
-            CancellationToken cancellationToken
-        )
-        {
-            await storage.StoreString("human-verification-token-type", tokenType, cancellationToken).ConfigureAwait(false);
-            await storage.StoreString("human-verification-token", token, cancellationToken).ConfigureAwait(false);
         }
 
         internal static async Task<Model.Session> RequestNewAuthSession(RestClient rest, CancellationToken cancellationToken)

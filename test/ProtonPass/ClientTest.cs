@@ -3,6 +3,7 @@
 
 #nullable enable
 
+using System.Collections.Generic;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +16,24 @@ namespace PasswordManagerAccess.Test.ProtonPass
 {
     public class ClientTest : TestBase
     {
+        [Fact]
+        public async Task LogIn_leaves_old_human_verification_token_in_storage()
+        {
+            // Arrange
+            var storage = new MemoryStorage(
+                new Dictionary<string, string> { ["human-verification-token-type"] = "captcha", ["human-verification-token"] = "stale-token" }
+            );
+            var transport = new RestFlow().Post("""{"Code":2028,"Error":"Login temporarily restricted"}""", HttpStatusCode.UnprocessableEntity);
+
+            // Act
+            var act = () => Client.LogIn("username", "password", null!, storage, transport, CancellationToken.None);
+
+            // Assert
+            await act.ShouldThrowAsync<InternalErrorException>();
+            storage.Values["human-verification-token-type"].ShouldBe("captcha");
+            storage.Values["human-verification-token"].ShouldBe("stale-token");
+        }
+
         [Fact]
         public async Task LogIn_sends_current_Android_client_headers()
         {
