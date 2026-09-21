@@ -177,7 +177,7 @@ namespace PasswordManagerAccess.ProtonPass
             var rest = new RestClient(
                 transport,
                 BaseUrl,
-                defaultHeaders: new Dictionary<string, string> { ["X-Pm-Appversion"] = AppVersion },
+                defaultHeaders: new Dictionary<string, string> { ["X-Pm-Appversion"] = AppVersion, ["User-Agent"] = UserAgent },
                 useSystemJson: true
             );
 
@@ -1045,7 +1045,10 @@ namespace PasswordManagerAccess.ProtonPass
 
         // Android protocol
         internal const string BaseUrl = "https://pass-api.proton.me";
-        internal const string AppVersion = "android-pass@1.27.1";
+
+        // Keep the version and User-Agent paired, as in the Proton Pass Android client.
+        internal const string AppVersion = "android-pass@1.40.3";
+        internal const string UserAgent = "ProtonPass/1.40.3 (Android 16; Google Pixel 9)";
 
         internal const int MaxExtraPasswordAttempts = 3;
         internal const int ItemStateRegular = 1;

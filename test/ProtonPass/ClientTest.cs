@@ -16,6 +16,23 @@ namespace PasswordManagerAccess.Test.ProtonPass
     public class ClientTest : TestBase
     {
         [Fact]
+        public async Task LogIn_sends_current_Android_client_headers()
+        {
+            // Arrange
+            var transport = new RestFlow()
+                .Post("""{"Code":2028,"Error":"Login temporarily restricted"}""", HttpStatusCode.UnprocessableEntity)
+                .ExpectUrl("/auth/v4/sessions")
+                .ExpectHeader("X-Pm-Appversion", "android-pass@1.40.3")
+                .ExpectHeader("User-Agent", "ProtonPass/1.40.3 (Android 16; Google Pixel 9)");
+
+            // Act
+            var act = () => Client.LogIn("username", "password", null!, new NullStorage(), transport, CancellationToken.None);
+
+            // Assert
+            await act.ShouldThrowAsync<InternalErrorException>();
+        }
+
+        [Fact]
         public async Task RequestNewAuthSession_makes_POST_request_and_returns_a_session()
         {
             // Arrange
