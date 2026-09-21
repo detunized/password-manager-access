@@ -10,6 +10,7 @@ using HtmlAgilityPack;
 using OneOf;
 using PasswordManagerAccess.Common;
 using R = PasswordManagerAccess.Duo.ResponseV4;
+using R1 = PasswordManagerAccess.Duo.ResponseV1;
 
 namespace PasswordManagerAccess.Duo
 {
@@ -37,14 +38,22 @@ namespace PasswordManagerAccess.Duo
             // 1. First get the main page
             var (html, url, cookies) = await GetMainHtml(authUrl, rest, cancellationToken).ConfigureAwait(false);
 
-            // 2. Detect a redirect to V1
-            if (url.Contains("/frame/frameless/v3/auth"))
-                return DuoResult.RedirectToV1;
-
+            // Traditional prompts redirect to a frameless V3 URL but still use the form-based flow.
             if (html.DocumentNode.SelectSingleNode("//form[@id='plugin_form']") != null)
+            {
+                if (url.Contains("/frame/frameless/v3/auth"))
+                    return await Traditional
+                        .AuthenticateAsync(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken)
+                        .ConfigureAwait(false);
+
                 return await Legacy
                     .AuthenticateAsync(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken)
                     .ConfigureAwait(false);
+            }
+
+            // A frameless V3 redirect without the expected form cannot be handled here.
+            if (url.Contains("/frame/frameless/v3/auth"))
+                return DuoResult.RedirectToV1;
 
             return await AuthenticatePrompt(html, url, cookies, otherMethods, ui, transport, logger, cancellationToken).ConfigureAwait(false);
         }
@@ -711,6 +720,165 @@ namespace PasswordManagerAccess.Duo
             """{"touch_supported":false,"platform_authenticator_status":"available","webauthn_supported":true,"screen_resolution_height":1440,"screen_resolution_width":2560,"screen_color_depth":30,"is_uvpa_available":true,"client_capabilities_uvpa":true}""";
 
         //
+        // Traditional prompt reached through a V4 authorization URL. The initial form redirects to
+        // the V3 prompt, while the final result still uses the V4 OIDC code and state.
+        //
+
+        internal static class Traditional
+        {
+            public static async Task<OneOf<DuoResult, MfaMethod, DuoCancelled>> AuthenticateAsync(
+                HtmlDocument html,
+                string url,
+                Dictionary<string, string> cookies,
+                MfaMethod[] otherMethods,
+                IDuoAsyncUi ui,
+                IRestTransport transport,
+                ISimpleLogger logger,
+                CancellationToken cancellationToken
+            )
+            {
+                var prompt = await Legacy
+                    .SubmitSystemProperties(html, url, cookies, new RestClient(transport, logger: logger), cancellationToken)
+                    .ConfigureAwait(false);
+                var (sid, devices) = DuoV1.ParseFrame(prompt.Html);
+                var xsrf = ExtractXsrf(prompt.Html);
+
+                var rest = new RestClient(
+                    transport,
+                    $"https://{new Uri(prompt.RedirectUrl).Host}",
+                    defaultHeaders: new Dictionary<string, string> { ["X-Xsrftoken"] = xsrf },
+                    defaultCookies: prompt.Cookies,
+                    logger: logger
+                );
+
+                try
+                {
+                    while (true)
+                    {
+                        var factorResult = await ui.ChooseDuoFactor(devices, otherMethods, cancellationToken).ConfigureAwait(false);
+                        switch (factorResult.Value)
+                        {
+                            case MfaMethod mfa:
+                                return mfa;
+                            case DuoCancelled cancelled:
+                                return cancelled;
+                        }
+
+                        var choice = factorResult.AsT0;
+                        if (choice.Factor == DuoFactor.SendPasscodesBySms)
+                        {
+                            await DuoV1.SubmitFactor(sid, choice, "", rest, cancellationToken).ConfigureAwait(false);
+                            choice = choice with { Factor = DuoFactor.Passcode };
+                        }
+
+                        var passcode = "";
+                        if (choice.Factor == DuoFactor.Passcode)
+                        {
+                            var passcodeResult = await ui.ProvideDuoPasscode(choice.Device, cancellationToken).ConfigureAwait(false);
+                            switch (passcodeResult.Value)
+                            {
+                                case DuoPasscode p:
+                                    passcode = p.Passcode;
+                                    break;
+                                case DuoCancelled cancelled:
+                                    return cancelled;
+                            }
+                        }
+
+                        var txid = await DuoV1.SubmitFactor(sid, choice, passcode, rest, cancellationToken).ConfigureAwait(false);
+                        if (txid.IsNullOrEmpty())
+                            throw Util.MakeInvalidResponseError("transaction ID (txid) is expected but wasn't found");
+
+                        var pollResult = await PollForResult(sid, txid, ui, rest, cancellationToken).ConfigureAwait(false);
+                        if (!pollResult.IsSuccess)
+                            continue;
+
+                        if (!pollResult.ResultUrl.IsNullOrEmpty())
+                            await FetchResult(sid, pollResult.ResultUrl, ui, rest, cancellationToken).ConfigureAwait(false);
+
+                        var result = await Exit(sid, txid, xsrf, rest, cancellationToken).ConfigureAwait(false);
+                        return new DuoResult(result.Code, result.State, choice.RememberMe);
+                    }
+                }
+                finally
+                {
+                    await ui.DuoDone(cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            internal static string ExtractXsrf(HtmlDocument html)
+            {
+                var xsrf = html.DocumentNode.SelectSingleNode("//form[@id='login-form']/input[@name='_xsrf']")?.GetAttributeValue("value", "");
+                if (xsrf.IsNullOrEmpty())
+                    throw Util.MakeInvalidResponseError("failed to find the 'xsrf' token");
+
+                return xsrf;
+            }
+
+            internal readonly record struct PollResult(bool IsSuccess, string ResultUrl);
+
+            internal static async Task<PollResult> PollForResult(
+                string sid,
+                string txid,
+                IDuoAsyncUi ui,
+                RestClient rest,
+                CancellationToken cancellationToken
+            )
+            {
+                const int maxPollAttempts = 100;
+
+                for (var i = 0; i < maxPollAttempts; i += 1)
+                {
+                    var response = await Util.PostForm<R1.Poll>(
+                            "frame/status",
+                            new Dictionary<string, object> { ["sid"] = sid, ["txid"] = txid },
+                            rest,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+
+                    var (status, text) = DuoV1.GetResponseStatus(response);
+                    await Util.UpdateUi(status, text, ui, cancellationToken).ConfigureAwait(false);
+
+                    if (status == DuoStatus.Success)
+                        return new PollResult(true, response.Url ?? "");
+
+                    if (status == DuoStatus.Error)
+                        return new PollResult(false, "");
+                }
+
+                throw Util.MakeInvalidResponseError("expected to receive a valid result or error, got none of it");
+            }
+
+            internal static async Task FetchResult(string sid, string url, IDuoAsyncUi ui, RestClient rest, CancellationToken cancellationToken)
+            {
+                var response = await Util.PostForm<R1.Status>(url, new Dictionary<string, object> { ["sid"] = sid }, rest, cancellationToken)
+                    .ConfigureAwait(false);
+                await DuoV1.UpdateUi(response, ui, cancellationToken).ConfigureAwait(false);
+            }
+
+            internal static async Task<CodeState> Exit(string sid, string txid, string xsrf, RestClient rest, CancellationToken cancellationToken)
+            {
+                var response = await rest.PostFormAsync(
+                        "frame/prompt/oidc/exit",
+                        new Dictionary<string, object>
+                        {
+                            ["sid"] = sid,
+                            ["txid"] = txid,
+                            ["_xsrf"] = xsrf,
+                        },
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+
+                if (response.IsHttpOk || response.IsHttpRedirect)
+                    return ExtractResult(response.RequestUri.AbsoluteUri);
+
+                throw Util.MakeSpecializedError(response);
+            }
+        }
+
+        //
         // Legacy form-based Duo V4 prompt flow. The old HTML contains a plugin_form and hidden
         // fields that bootstrap /frame/v4 requests. Newer Duo pages load that state from JSON
         // endpoints instead.
@@ -732,8 +900,9 @@ namespace PasswordManagerAccess.Duo
                 var rest = new RestClient(transport, logger: logger);
 
                 // 3. The main page contains the form that we need to POST to
-                string host;
-                (host, cookies) = await SubmitSystemProperties(html, url, cookies, rest, cancellationToken).ConfigureAwait(false);
+                var prompt = await SubmitSystemProperties(html, url, cookies, rest, cancellationToken).ConfigureAwait(false);
+                var host = new Uri(prompt.RedirectUrl).Host;
+                cookies = prompt.Cookies;
 
                 // 4. Get `sid`
                 var sessionId = ExtractSessionId(url);
@@ -815,9 +984,7 @@ namespace PasswordManagerAccess.Duo
                 }
             }
 
-            internal record struct HostCookies(string Host, Dictionary<string, string> Cookies);
-
-            internal static async Task<HostCookies> SubmitSystemProperties(
+            internal static async Task<MainHtml> SubmitSystemProperties(
                 HtmlDocument html,
                 string url,
                 Dictionary<string, string> cookies,
@@ -850,7 +1017,7 @@ namespace PasswordManagerAccess.Duo
                 if (!response.IsSuccessful)
                     throw Util.MakeSpecializedError(response);
 
-                return new HostCookies(response.RequestUri.Host, response.Cookies);
+                return new MainHtml(Util.Parse(response.Content), response.RequestUri.AbsoluteUri, response.Cookies);
             }
 
             internal static string ExtractSessionId(string url)

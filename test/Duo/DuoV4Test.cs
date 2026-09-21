@@ -234,6 +234,53 @@ public class DuoV4Test : TestBase
     }
 
     [Fact]
+    public async Task AuthenticateAsync_authenticates_traditional_prompt_push()
+    {
+        // Arrange
+        var ui = new TestDuoUi { Choice = new DuoChoice(new DuoDevice("phone1", "iPhone 16", [DuoFactor.Push]), DuoFactor.Push, true) };
+        var flow = new RestFlow()
+            .Get(
+                """<form id="plugin_form"><input name="_xsrf" value="xsrf"></form>""",
+                cookies: new Dictionary<string, string> { ["duo"] = "cookie" },
+                responseUrl: "https://api.duo.test/frame/frameless/v3/auth?sid=frameless-sid"
+            )
+            .ExpectUrl("https://start.test/auth")
+            .Post(
+                """
+                <form id="login-form">
+                    <input name="sid" value="frameless-sid">
+                    <input name="_xsrf" value="xsrf">
+                    <select name="device"><option value="phone1">iPhone 16</option></select>
+                    <fieldset data-device-index="phone1"><input name="factor" value="Duo Push"></fieldset>
+                </form>
+                """,
+                cookies: new Dictionary<string, string> { ["duo"] = "updated-cookie" },
+                responseUrl: "https://api.duo.test/frame/prompt?sid=frameless-sid"
+            )
+            .ExpectUrl("https://api.duo.test/frame/frameless/v3/auth")
+            .Post("""{"stat":"OK","response":{"txid":"duo-txid"}}""")
+            .ExpectUrl("https://api.duo.test/frame/prompt")
+            .ExpectHeader("X-Xsrftoken", "xsrf")
+            .ExpectCookie("duo", "updated-cookie")
+            .Post("""{"stat":"OK","response":{"result":"SUCCESS","status":"Approved","post_auth_action":"oidc_exit"}}""")
+            .ExpectUrl("https://api.duo.test/frame/status")
+            .Post("", responseUrl: "https://lastpass.test/callback?code=duo-code&state=duo-state")
+            .ExpectUrl("https://api.duo.test/frame/prompt/oidc/exit")
+            .ExpectContent("sid=frameless-sid", "txid=duo-txid", "_xsrf=xsrf");
+
+        // Act
+        var result = await DuoV4.AuthenticateAsync("https://start.test/auth", [], ui, flow, null, CancellationToken.None);
+
+        // Assert
+        var duoResult = result.AsT0;
+        duoResult.Code.ShouldBe("duo-code");
+        duoResult.State.ShouldBe("duo-state");
+        duoResult.RememberMe.ShouldBeTrue();
+        ui.Devices.Length.ShouldBe(1);
+        ui.Done.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AuthenticateAsync_returns_cancelled_when_phone_call_is_denied()
     {
         // Arrange
