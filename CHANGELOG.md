@@ -1,5 +1,9 @@
 # Changelog
 
+## 35.2.1
+  - ProtonPass: updated Android client headers to restore login
+  - ProtonPass: stopped reusing CAPTCHA verification tokens from earlier login attempts
+
 ## 35.2.0
   - RoboForm: added optional request/response logging via a new `ISecureLogger` parameter on
     `Vault.Open`. Credentials and session secrets are censored
