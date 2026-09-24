@@ -1,5 +1,9 @@
 # Changelog
 
+## 35.3.0
+  - ProtonPass: improved login protocol implementation, including unlock and session recovery
+  - ProtonPass: reject unsupported account two-password mode before attempting to load vault keys
+
 ## 35.2.1
   - ProtonPass: updated Android client headers to restore login
   - ProtonPass: stopped reusing CAPTCHA verification tokens from earlier login attempts
