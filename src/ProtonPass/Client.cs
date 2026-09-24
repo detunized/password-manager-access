@@ -172,10 +172,10 @@ namespace PasswordManagerAccess.ProtonPass
         // 4. Expired access token: (LoadKeys, UnlockPass, or UnlockAccount) -> Refresh -> LoadKeys.
         // 5. Missing locked scope: (LoadKeys, Refresh, or UnlockPass) -> UnlockAccount -> retry.
         // 6. Expired refresh token: Refresh -> Authenticate -> LoadKeys.
-        //    If this refresh immediately follows a successful UnlockPass, login fails instead.
         //
         // "done" means returning a session after LoadKeys succeeds and confirms the pass scope.
-        // Recovery attempts are limited; repeated failures, other errors, and cancellation end login.
+        // Recovery flags reset after full authentication, with at most two full logins per call.
+        // Repeated failures, other errors, and cancellation end login.
         internal enum LoginStep
         {
             Authenticate, // Verify the account password and complete any required 2FA.
@@ -185,11 +185,12 @@ namespace PasswordManagerAccess.ProtonPass
             LoadKeys, // Fetch salts and the primary key, then check Pass access before finishing.
         }
 
-        internal enum RefreshReason
+        internal record AuthSession
         {
-            MissingScopes,
-            ExpiredToken,
-            ExtraPassword,
+            public required string Id { get; init; }
+            public required string AccessToken { get; init; }
+            public required string RefreshToken { get; init; }
+            public required string[] Scopes { get; init; }
         }
 
         internal static async Task<Session> LogIn(
@@ -210,7 +211,6 @@ namespace PasswordManagerAccess.ProtonPass
             );
 
             var step = LoginStep.Authenticate;
-            var refreshReason = RefreshReason.MissingScopes;
 
             var authSession = await LoadSession(storage, cancellationToken).ConfigureAwait(false);
             if (authSession != null)
@@ -221,7 +221,8 @@ namespace PasswordManagerAccess.ProtonPass
                 step = authSession.Scopes is [] ? LoginStep.Refresh : LoginStep.LoadKeys;
             }
 
-            // Limit recovery attempts across all login steps to prevent endless retries.
+            // Each recovery runs once per session; full logins are capped separately.
+            var fullLoginAttempts = 0;
             var hadTokenExpired = false;
             var unlockedAccount = false;
             var unlockedPass = false;
@@ -237,12 +238,17 @@ namespace PasswordManagerAccess.ProtonPass
                     {
                         case LoginStep.Authenticate:
                         {
-                            // Obtain account credentials through the password handshake and any required 2FA.
-                            // An expired refresh token can require login with the existing session.
-                            if (authSession == null)
-                                await GetBasicSessionAndUpdate(storage, rest, cancellationToken).ConfigureAwait(false);
+                            if (fullLoginAttempts >= MaxFullLoginAttempts)
+                                throw new InternalErrorException("Failed to log in: the new session expired again.");
 
+                            fullLoginAttempts++;
+
+                            // Obtain account credentials through the password handshake and any required 2FA.
+                            await GetBasicSessionAndUpdate(storage, rest, cancellationToken).ConfigureAwait(false);
                             authSession = await LoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                            hadTokenExpired = false;
+                            unlockedAccount = false;
+                            unlockedPass = false;
                             step = LoginStep.LoadKeys;
                             break;
                         }
@@ -259,9 +265,6 @@ namespace PasswordManagerAccess.ProtonPass
                             authSession = await TryRefreshAuthSessionAndUpdate(authSession!, storage, rest, cancellationToken).ConfigureAwait(false);
                             if (authSession == null)
                             {
-                                if (refreshReason == RefreshReason.ExtraPassword)
-                                    throw new InternalErrorException("Session expired after the extra password. Please log in again.");
-
                                 step = LoginStep.Authenticate;
                                 break;
                             }
@@ -275,11 +278,10 @@ namespace PasswordManagerAccess.ProtonPass
                                 throw new InternalErrorException("Failed to log in: pass scope is still missing after the extra password.");
 
                             // This is the Pass-specific extra password, separate from account login and 2FA.
-                            await DoAuthWithExtraPassword(username, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                            await DoAuthWithExtraPassword(username, ui, rest, cancellationToken).ConfigureAwait(false);
                             unlockedPass = true;
 
                             // Unlocking grants access, but only a refreshed token carries the new scope.
-                            refreshReason = RefreshReason.ExtraPassword;
                             step = LoginStep.Refresh;
                             break;
                         }
@@ -312,7 +314,6 @@ namespace PasswordManagerAccess.ProtonPass
                         throw new InternalErrorException("Failed to log in: access token expired again after refreshing.");
 
                     hadTokenExpired = true;
-                    refreshReason = RefreshReason.ExpiredToken;
                     step = LoginStep.Refresh;
                 }
                 catch (MissingLockedScopeException) when (step is LoginStep.LoadKeys or LoginStep.Refresh or LoginStep.UnlockPass)
@@ -326,6 +327,18 @@ namespace PasswordManagerAccess.ProtonPass
                 catch (MissingPassScopeException) when (step is LoginStep.LoadKeys or LoginStep.Refresh)
                 {
                     step = LoginStep.UnlockPass;
+                }
+                catch (TokenExpiredException e)
+                {
+                    throw new InternalErrorException($"Failed to log in: access token expired during {step}.", e);
+                }
+                catch (MissingLockedScopeException e)
+                {
+                    throw new InternalErrorException($"Failed to log in: locked scope is missing during {step}.", e);
+                }
+                catch (MissingPassScopeException e)
+                {
+                    throw new InternalErrorException($"Failed to log in: pass scope is missing during {step}.", e);
                 }
             }
         }
@@ -342,12 +355,24 @@ namespace PasswordManagerAccess.ProtonPass
             SetAuthHeaders(session.Id, session.AccessToken, rest);
         }
 
-        internal record AuthSession
+        internal static async Task<(Model.AuthInfo Info, Srp.Proofs Proof)> RequestAccountSrpProofs(
+            string username,
+            string password,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
         {
-            public required string Id { get; init; }
-            public required string AccessToken { get; init; }
-            public required string RefreshToken { get; init; }
-            public required string[] Scopes { get; init; }
+            var info = await RequestAuthInfo(username, rest, cancellationToken).ConfigureAwait(false);
+            var proof = Srp.GenerateProofs(
+                version: info.Version,
+                password: password,
+                username: username,
+                saltBytes: info.Salt.Decode64(),
+                serverEphemeralBytes: info.ServerEphemeral.Decode64(),
+                modulusBytes: Srp.ParseModulus(info.Modulus)
+            );
+
+            return (info, proof);
         }
 
         // This function is full of side effects. It modifies the REST client, the storage and the UI.
@@ -361,34 +386,24 @@ namespace PasswordManagerAccess.ProtonPass
             CancellationToken cancellationToken
         )
         {
-            // 1. Request the auth info that contains the SRP challenge and related data.
-            var authInfo = await RequestAuthInfo(username, rest, cancellationToken).ConfigureAwait(false);
-
-            // 2. Generate the SRP challenge response.
-            var proof = Srp.GenerateProofs(
-                version: authInfo.Version,
-                password: password,
-                username: username,
-                saltBytes: authInfo.Salt.Decode64(),
-                serverEphemeralBytes: authInfo.ServerEphemeral.Decode64(),
-                modulusBytes: Srp.ParseModulus(authInfo.Modulus)
-            );
+            // 1. Request the challenge and generate the SRP proof.
+            var (authInfo, proof) = await RequestAccountSrpProofs(username, password, rest, cancellationToken).ConfigureAwait(false);
 
             // TODO: How many attempts do we need here? Do we need more than 2?
             for (var attempt = 0; attempt < 2; attempt++)
             {
                 try
                 {
-                    // 3. Submit the SRP proof to the server. At this point we could get the CAPTCHA challenge.
+                    // 2. Submit the SRP proof to the server. At this point we could get the CAPTCHA challenge.
                     var auth = await SubmitSrpProof(username, authInfo.SrpSession, proof, rest, cancellationToken).ConfigureAwait(false);
 
                     // Update the session auth
                     SetAuthHeaders(auth.SessionId, auth.AccessToken, rest);
 
-                    // 4. Check if we need to provide 2FA
+                    // 3. Check if we need to provide 2FA. Required JSON properties may still contain null.
                     var scopes =
                         auth.Mfa.Enabled != 0
-                            ? await DoMultiFactorAuth(auth.Mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false)
+                            ? await DoMultiFactorAuth(auth.Mfa, ui, rest, cancellationToken).ConfigureAwait(false)
                             : auth.Scopes ?? throw new InternalErrorException("Account login response did not include scopes");
 
                     var session = new AuthSession
@@ -435,15 +450,7 @@ namespace PasswordManagerAccess.ProtonPass
 
         internal static async Task UnlockAccount(string username, string password, RestClient rest, CancellationToken cancellationToken)
         {
-            var authInfo = await RequestAuthInfo(username, rest, cancellationToken).ConfigureAwait(false);
-            var proof = Srp.GenerateProofs(
-                version: authInfo.Version,
-                password: password,
-                username: username,
-                saltBytes: authInfo.Salt.Decode64(),
-                serverEphemeralBytes: authInfo.ServerEphemeral.Decode64(),
-                modulusBytes: Srp.ParseModulus(authInfo.Modulus)
-            );
+            var (authInfo, proof) = await RequestAccountSrpProofs(username, password, rest, cancellationToken).ConfigureAwait(false);
 
             var response = await rest.PutJsonAsync<Model.Unlock>(
                     "core/v4/users/unlock",
@@ -465,37 +472,25 @@ namespace PasswordManagerAccess.ProtonPass
         }
 
         // Returns the scopes granted after the selected 2FA method succeeds.
-        internal static async Task<string[]> DoMultiFactorAuth(
-            Model.Mfa mfa,
-            IAsyncUi ui,
-            IAsyncSecureStorage storage,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
+        internal static async Task<string[]> DoMultiFactorAuth(Model.Mfa mfa, IAsyncUi ui, RestClient rest, CancellationToken cancellationToken)
         {
             // TODO: Allow the user to choose the 2FA method when there are multiple enabled
 
             if ((mfa.Enabled & MfaGoogleAuthEnabled) != 0)
             {
-                return await DoTotpMultiFactorAuth(mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                return await DoTotpMultiFactorAuth(mfa, ui, rest, cancellationToken).ConfigureAwait(false);
             }
 
             if ((mfa.Enabled & MfaFido2Enabled) != 0)
             {
-                return await DoFido2MultiFactorAuth(mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                return await DoFido2MultiFactorAuth(mfa, ui, rest, cancellationToken).ConfigureAwait(false);
             }
 
             throw new InternalErrorException($"Unknown 2FA method {mfa.Enabled}");
         }
 
         // Returns the scopes from the successful TOTP verification response.
-        internal static async Task<string[]> DoTotpMultiFactorAuth(
-            Model.Mfa mfa,
-            IAsyncUi ui,
-            IAsyncSecureStorage storage,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
+        internal static async Task<string[]> DoTotpMultiFactorAuth(Model.Mfa mfa, IAsyncUi ui, RestClient rest, CancellationToken cancellationToken)
         {
             for (var attempt = 0; attempt < MaxGoogleAuthAttempts; attempt++)
             {
@@ -510,6 +505,7 @@ namespace PasswordManagerAccess.ProtonPass
                     )
                     .ConfigureAwait(false);
 
+                // A required JSON property may still contain null.
                 if (response.IsSuccessful)
                     return response.Data!.Scopes ?? throw new InternalErrorException("TOTP verification response did not include scopes");
 
@@ -522,37 +518,25 @@ namespace PasswordManagerAccess.ProtonPass
         }
 
         // FIDO2 would return the granted scopes, but this method is not implemented yet.
-        internal static Task<string[]> DoFido2MultiFactorAuth(
-            Model.Mfa mfa,
-            IAsyncUi ui,
-            IAsyncSecureStorage storage,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
+        internal static Task<string[]> DoFido2MultiFactorAuth(Model.Mfa mfa, IAsyncUi ui, RestClient rest, CancellationToken cancellationToken)
         {
             throw new UnsupportedFeatureException($"FIDO2 2FA is not supported yet");
         }
 
-        internal static async Task DoAuthWithExtraPassword(
-            string username,
-            IAsyncUi ui,
-            IAsyncSecureStorage storage,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
+        internal static async Task DoAuthWithExtraPassword(string username, IAsyncUi ui, RestClient rest, CancellationToken cancellationToken)
         {
             // TODO: Add cancellation token checks!
             for (var attempt = 0; attempt < MaxExtraPasswordAttempts; attempt++)
             {
-                // 1. Get the extra password from the user
+                // 1. Check the session and request the SRP challenge.
+                var srpData = await RequestExtraAuthInfo(username, rest, cancellationToken).ConfigureAwait(false);
+
+                // 2. Get the extra password from the user.
                 var extraPassword = await ui.ProvideExtraPassword(attempt, cancellationToken).ConfigureAwait(false);
                 if (extraPassword == IAsyncUi.PasscodeResult.Cancel)
                     throw new CanceledMultiFactorException("The extra password step cancelled by the user");
 
-                // 2. Request the auth info that contains the SRP challenge and related data
-                var srpData = await RequestExtraAuthInfo(username, rest, cancellationToken).ConfigureAwait(false);
-
-                // 3. Generate the SRP challenge response
+                // 3. Generate the SRP challenge response.
                 var proof = Srp.GenerateProofs(
                     version: srpData.Version,
                     password: extraPassword.Passcode,
@@ -562,7 +546,7 @@ namespace PasswordManagerAccess.ProtonPass
                     modulusBytes: Srp.ParseModulus(srpData.Modulus)
                 );
 
-                // 4. Submit the SRP proof to the server
+                // 4. Submit the SRP proof to the server.
                 try
                 {
                     await SubmitExtraSrpProof(srpData.SessionId, proof, rest, cancellationToken).ConfigureAwait(false);
@@ -636,7 +620,6 @@ namespace PasswordManagerAccess.ProtonPass
             var refreshToken = await storage.LoadString("refresh-token", cancellationToken).ConfigureAwait(false);
             var scopes = await storage.LoadString("scopes", cancellationToken).ConfigureAwait(false);
 
-            // TODO: Scopes are optional for backwards compatibility. Remove this check after a while.
             if (sessionId.IsNullOrEmpty() || accessToken.IsNullOrEmpty() || refreshToken.IsNullOrEmpty())
                 return null;
 
@@ -645,6 +628,7 @@ namespace PasswordManagerAccess.ProtonPass
                 Id = sessionId,
                 AccessToken = accessToken,
                 RefreshToken = refreshToken,
+                // Older stored sessions have no scopes; refresh them to discover the current scopes.
                 Scopes = scopes?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [],
             };
         }
@@ -1129,6 +1113,7 @@ namespace PasswordManagerAccess.ProtonPass
         internal const string UserAgent = "ProtonPass/1.40.3 (Android 16; Google Pixel 9)";
 
         internal const int MaxExtraPasswordAttempts = 3;
+        internal const int MaxFullLoginAttempts = 2;
         internal const int ItemStateRegular = 1;
 
         internal const int MfaGoogleAuthEnabled = 1;

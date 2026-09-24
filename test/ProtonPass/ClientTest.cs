@@ -19,30 +19,8 @@ using Xunit;
 
 namespace PasswordManagerAccess.Test.ProtonPass;
 
-public partial class ClientTest : TestBase
+public class ClientTest : TestBase
 {
-    internal sealed class Ui : IAsyncUi
-    {
-        public List<int> ExtraPasswordAttempts { get; } = [];
-        public List<int> TotpAttempts { get; } = [];
-        public IAsyncUi.PasscodeResult ExtraPassword { get; init; } = new("extra-password");
-
-        public Task<IAsyncUi.PasscodeResult> ProvideExtraPassword(int attempt, CancellationToken cancellationToken)
-        {
-            ExtraPasswordAttempts.Add(attempt);
-            return Task.FromResult(ExtraPassword);
-        }
-
-        public Task<IAsyncUi.PasscodeResult> ProvideGoogleAuthPasscode(int attempt, CancellationToken cancellationToken)
-        {
-            TotpAttempts.Add(attempt);
-            return Task.FromResult(new IAsyncUi.PasscodeResult("123456"));
-        }
-
-        public Task<IAsyncUi.CaptchaResult> SolveCaptcha(string url, string humanVerificationToken, CancellationToken cancellationToken) =>
-            throw new InvalidOperationException("Unexpected CAPTCHA");
-    }
-
     [Fact]
     public async Task LogIn_sends_current_Android_client_headers()
     {
@@ -164,7 +142,7 @@ public partial class ClientTest : TestBase
 
         // Assert
         vaults.ShouldBeEmpty();
-        ui.ExtraPasswordAttempts.ShouldBe(hasPassScope ? [] : new[] { 0 });
+        ui.ExtraPasswordAttempts.ShouldBe(hasPassScope ? [] : [0]);
         saved.ShouldNotBeNull();
         saved.AccessToken.ShouldBe(expectedToken);
         saved.RefreshToken.ShouldBe(hasPassScope ? "refresh" : "new-refresh");
@@ -198,9 +176,33 @@ public partial class ClientTest : TestBase
 
         // Assert
         ui.TotpAttempts.ShouldBe([0]);
-        ui.ExtraPasswordAttempts.ShouldBe(hasPassScope ? [] : new[] { 0 });
+        ui.ExtraPasswordAttempts.ShouldBe(hasPassScope ? [] : [0]);
         saved.ShouldNotBeNull();
         saved.Scopes.ShouldBe(["full", "pass"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LogIn_rejects_null_scopes_in_authentication_response(bool duringTotp)
+    {
+        // Arrange
+        var auth = JsonNode.Parse(AuthResponse(duringTotp ? ["twofactor"] : ["full", "pass"], mfa: duringTotp ? 1 : 0))!.AsObject();
+        if (!duringTotp)
+            auth["Scopes"] = null;
+
+        var transport = new RestFlow().Post(GetFixture("sessions")).Post(GetFixture("auth-info")).Post(auth.ToJsonString());
+        if (duringTotp)
+            transport.Post("""{"Code":1000,"Scopes":null}""").ExpectUrl("/auth/v4/2fa");
+
+        // Act
+        var act = () => Client.LogIn("username", "password", new Ui(), new MemoryStorage(), transport, CancellationToken.None);
+
+        // Assert
+        var error = await act.ShouldThrowAsync<InternalErrorException>();
+        error.Message.ShouldContain(
+            duringTotp ? "TOTP verification response did not include scopes" : "Account login response did not include scopes"
+        );
     }
 
     [Fact]
@@ -409,21 +411,27 @@ public partial class ClientTest : TestBase
     }
 
     [Fact]
-    public async Task LogIn_clears_expired_session_after_extra_password()
+    public async Task LogIn_reauthenticates_when_refresh_expires_after_extra_password()
     {
         // Arrange
-        var storage = StoredSession(["full"]);
+        var storage = StoredSession(["full"], "old-");
         var ui = new Ui();
-        var transport = Keys(new RestFlow(), "access");
+        var transport = Keys(new RestFlow(), "old-access");
         ExtraPassword(transport).Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/auth/v4/refresh");
+        FullLogin(transport, ["full"], prefix: "fresh-");
+        Keys(transport, "fresh-access");
+        ExtraPassword(transport).ExpectHeader("Authorization", "Bearer fresh-access");
+        Refresh(transport, ["full", "pass"], "fresh-", "final-");
+        Keys(transport, "final-access");
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
 
         // Assert
-        var error = await act.ShouldThrowAsync<InternalErrorException>();
-        error.Message.ShouldContain("Please log in again");
-        storage.Values.ShouldBeEmpty();
+        ui.ExtraPasswordAttempts.ShouldBe([0, 0]);
+        storage.Values["access-token"].ShouldBe("final-access");
+        storage.Values["refresh-token"].ShouldBe("final-refresh");
+        storage.Values["scopes"].ShouldBe("full pass");
     }
 
     [Fact]
@@ -433,6 +441,7 @@ public partial class ClientTest : TestBase
         var storage = StoredSession(["full"]);
         var ui = new Ui { ExtraPassword = IAsyncUi.PasscodeResult.Cancel };
         var transport = Keys(new RestFlow(), "access");
+        transport.Get(GetFixture("extra-auth-info")).ExpectUrl("/pass/v1/user/srp/info");
 
         // Act
         var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
@@ -496,7 +505,6 @@ public partial class ClientTest : TestBase
         storage.Values["access-token"].ShouldBe("new-access");
         storage.Values["refresh-token"].ShouldBe("new-refresh");
         storage.Values["scopes"].ShouldBe("full pass");
-        storage.Values.ShouldNotContainKey("auth-session");
     }
 
     [Theory]
@@ -521,7 +529,7 @@ public partial class ClientTest : TestBase
         using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
 
         // Assert
-        ui.ExtraPasswordAttempts.ShouldBe(refreshGrantsPass ? [0] : new[] { 0, 0 });
+        ui.ExtraPasswordAttempts.ShouldBe(refreshGrantsPass ? [] : [0]);
         storage.Values["access-token"].ShouldBe(refreshGrantsPass ? "new-access" : "final-access");
         storage.Values["scopes"].ShouldBe("full pass");
     }
@@ -554,7 +562,7 @@ public partial class ClientTest : TestBase
         using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
 
         // Assert
-        ui.ExtraPasswordAttempts.ShouldBe(duringRefresh ? [] : new[] { 0, 0 });
+        ui.ExtraPasswordAttempts.ShouldBe(duringRefresh ? [] : [0]);
         storage.Values["session-id"].ShouldBe("new-session");
         storage.Values["access-token"].ShouldBe("new-access");
         storage.Values["refresh-token"].ShouldBe("new-refresh");
@@ -574,16 +582,64 @@ public partial class ClientTest : TestBase
             .Post(ExpiredToken, HttpStatusCode.Unauthorized)
             .ExpectUrl("/auth/v4/refresh")
             .ExpectContent("\"RefreshToken\":\"new-refresh\"");
-        FullLogin(transport, ["full", "pass"]);
-        Keys(transport, "access");
+        FullLogin(transport, ["full"], prefix: "fresh-");
+        Keys(transport, "fresh-access");
+        ExtraPassword(transport).ExpectHeader("Authorization", "Bearer fresh-access");
+        Refresh(transport, ["full", "pass"], "fresh-", "final-");
+        Keys(transport, "final-access");
 
         // Act
         using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
 
         // Assert
-        ui.ExtraPasswordAttempts.ShouldBe([0]);
-        storage.Values["access-token"].ShouldBe("access");
+        ui.ExtraPasswordAttempts.ShouldBe([0, 0]);
+        storage.Values["access-token"].ShouldBe("final-access");
         storage.Values["scopes"].ShouldBe("full pass");
+    }
+
+    [Fact]
+    public async Task LogIn_can_unlock_a_new_session_after_refresh_token_expires()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"], "old-");
+        var transport = new RestFlow().Get(LockedSession, HttpStatusCode.Forbidden).ExpectUrl("/core/v4/keys/salts");
+        AccountUnlock(transport, "old-access");
+        transport.Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/core/v4/keys/salts");
+        transport.Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/auth/v4/refresh");
+        FullLogin(transport, ["full", "pass"], prefix: "fresh-");
+        transport.Get(LockedSession, HttpStatusCode.Forbidden).ExpectHeader("Authorization", "Bearer fresh-access");
+        AccountUnlock(transport, "fresh-access");
+        Keys(transport, "fresh-access");
+
+        // Act
+        using var session = await Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        storage.Values["access-token"].ShouldBe("fresh-access");
+        storage.Values["refresh-token"].ShouldBe("fresh-refresh");
+    }
+
+    [Fact]
+    public async Task LogIn_stops_after_two_full_login_attempts()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"], "old-");
+        var transport = new RestFlow().Get(ExpiredToken, HttpStatusCode.Unauthorized);
+        transport.Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/auth/v4/refresh");
+        FullLogin(transport, ["full", "pass"], prefix: "first-");
+        transport.Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectHeader("Authorization", "Bearer first-access");
+        transport.Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectContent("\"RefreshToken\":\"first-refresh\"");
+        FullLogin(transport, ["full", "pass"], prefix: "second-");
+        transport.Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectHeader("Authorization", "Bearer second-access");
+        transport.Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectContent("\"RefreshToken\":\"second-refresh\"");
+
+        // Act
+        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        var error = await act.ShouldThrowAsync<InternalErrorException>();
+        error.Message.ShouldContain("new session expired again");
+        storage.Values.ShouldBeEmpty();
     }
 
     [Theory]
@@ -606,7 +662,7 @@ public partial class ClientTest : TestBase
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
         error.Message.ShouldContain("access token expired again");
-        ui.ExtraPasswordAttempts.ShouldBe(duringUnlock ? [0] : Array.Empty<int>());
+        ui.ExtraPasswordAttempts.ShouldBeEmpty();
     }
 
     [Fact]
@@ -706,9 +762,49 @@ public partial class ClientTest : TestBase
         var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
 
         // Assert
-        await act.ShouldThrowAsync<Client.TokenExpiredException>();
+        var error = await act.ShouldThrowAsync<InternalErrorException>();
+        error.Message.ShouldContain("access token expired during Authenticate");
+        error.InnerException.ShouldBeOfType<Client.TokenExpiredException>();
         ui.TotpAttempts.ShouldBe([0]);
         storage.Values.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LogIn_reports_a_locked_scope_error_during_account_unlock()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"]);
+        var transport = new RestFlow()
+            .Get(LockedSession, HttpStatusCode.Forbidden)
+            .Post(LockedSession, HttpStatusCode.Forbidden)
+            .ExpectUrl("/auth/v4/info");
+
+        // Act
+        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        var error = await act.ShouldThrowAsync<InternalErrorException>();
+        error.Message.ShouldContain("locked scope is missing during UnlockAccount");
+        error.InnerException.ShouldBeOfType<Client.MissingLockedScopeException>();
+    }
+
+    [Fact]
+    public async Task LogIn_reports_a_pass_scope_error_during_pass_unlock()
+    {
+        // Arrange
+        const string missingPass = """{"Code":9108,"Error":"Missing pass scope","Details":{"MissingScopes":["pass"]}}""";
+        var storage = StoredSession(["full"]);
+        var ui = new Ui();
+        var transport = Keys(new RestFlow(), "access").Get(missingPass, HttpStatusCode.Forbidden).ExpectUrl("/pass/v1/user/srp/info");
+
+        // Act
+        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+
+        // Assert
+        var error = await act.ShouldThrowAsync<InternalErrorException>();
+        error.Message.ShouldContain("pass scope is missing during UnlockPass");
+        error.InnerException.ShouldBeOfType<Client.MissingPassScopeException>();
+        ui.ExtraPasswordAttempts.ShouldBeEmpty();
     }
 
     [Theory]
@@ -785,11 +881,37 @@ public partial class ClientTest : TestBase
         storage.Values["scopes"].ShouldBe("full");
     }
 
-    internal RestFlow FullLogin(RestFlow transport, string[] scopes, int mfa = 0) =>
-        Login(transport.Post(GetFixture("sessions")).ExpectUrl("/auth/v4/sessions"), scopes, mfa);
+    //
+    // Helpers
+    //
 
-    internal RestFlow Login(RestFlow transport, string[] scopes, int mfa = 0) =>
-        transport.Post(GetFixture("auth-info")).ExpectUrl("/auth/v4/info").Post(AuthResponse(scopes, mfa: mfa)).ExpectUrl("/auth/v4");
+    internal sealed class Ui : IAsyncUi
+    {
+        public List<int> ExtraPasswordAttempts { get; } = [];
+        public List<int> TotpAttempts { get; } = [];
+        public IAsyncUi.PasscodeResult ExtraPassword { get; init; } = new("extra-password");
+
+        public Task<IAsyncUi.PasscodeResult> ProvideExtraPassword(int attempt, CancellationToken cancellationToken)
+        {
+            ExtraPasswordAttempts.Add(attempt);
+            return Task.FromResult(ExtraPassword);
+        }
+
+        public Task<IAsyncUi.PasscodeResult> ProvideGoogleAuthPasscode(int attempt, CancellationToken cancellationToken)
+        {
+            TotpAttempts.Add(attempt);
+            return Task.FromResult(new IAsyncUi.PasscodeResult("123456"));
+        }
+
+        public Task<IAsyncUi.CaptchaResult> SolveCaptcha(string url, string humanVerificationToken, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("Unexpected CAPTCHA");
+    }
+
+    internal RestFlow FullLogin(RestFlow transport, string[] scopes, int mfa = 0, string prefix = "") =>
+        Login(transport.Post(GetFixture("sessions")).ExpectUrl("/auth/v4/sessions"), scopes, mfa, prefix);
+
+    internal RestFlow Login(RestFlow transport, string[] scopes, int mfa = 0, string prefix = "") =>
+        transport.Post(GetFixture("auth-info")).ExpectUrl("/auth/v4/info").Post(AuthResponse(scopes, prefix, mfa)).ExpectUrl("/auth/v4");
 
     internal RestFlow AccountUnlock(RestFlow transport, string accessToken)
     {

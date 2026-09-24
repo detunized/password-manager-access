@@ -12,17 +12,17 @@ namespace PasswordManagerAccess.ProtonPass
 {
     internal static class Model
     {
-        public class GrantedScopes : Response
-        {
-            [JsonPropertyName("Scopes")]
-            public required string[] Scopes { get; init; }
-        }
-
         public class Response
         {
             [JsonPropertyName("Code")]
             [JsonRequired]
             public int Code { get; set; }
+        }
+
+        public class GrantedScopes : Response
+        {
+            [JsonPropertyName("Scopes")]
+            public required string[] Scopes { get; init; }
         }
 
         public class Error : Response
