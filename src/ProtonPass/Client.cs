@@ -397,6 +397,9 @@ namespace PasswordManagerAccess.ProtonPass
                     // 2. Submit the SRP proof to the server. At this point we could get the CAPTCHA challenge.
                     var auth = await SubmitSrpProof(username, authInfo.SrpSession, proof, rest, cancellationToken).ConfigureAwait(false);
 
+                    if (auth.PasswordMode == PasswordModeTwoPassword)
+                        throw new UnsupportedFeatureException("Proton account two-password mode is not supported yet");
+
                     // Update the session auth
                     SetAuthHeaders(auth.SessionId, auth.AccessToken, rest);
 
@@ -1114,6 +1117,7 @@ namespace PasswordManagerAccess.ProtonPass
 
         internal const int MaxExtraPasswordAttempts = 3;
         internal const int MaxFullLoginAttempts = 2;
+        internal const int PasswordModeTwoPassword = 2;
         internal const int ItemStateRegular = 1;
 
         internal const int MfaGoogleAuthEnabled = 1;

@@ -152,6 +152,28 @@ public class ClientTest : TestBase
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task LogIn_rejects_two_password_mode_before_2fa_or_key_loading(bool requiresTotp)
+    {
+        // Arrange
+        var auth = JsonNode.Parse(AuthResponse(requiresTotp ? ["twofactor"] : ["full", "pass"], mfa: requiresTotp ? 1 : 0))!.AsObject();
+        auth["PasswordMode"] = 2;
+        var storage = new MemoryStorage();
+        var ui = new Ui();
+        var transport = new RestFlow().Post(GetFixture("sessions")).Post(GetFixture("auth-info")).Post(auth.ToJsonString());
+
+        // Act
+        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+
+        // Assert
+        var error = await act.ShouldThrowAsync<UnsupportedFeatureException>();
+        error.Message.ShouldContain("two-password mode");
+        ui.TotpAttempts.ShouldBeEmpty();
+        storage.Values.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task LogIn_uses_scopes_returned_by_2fa(bool hasPassScope)
     {
         // Arrange
