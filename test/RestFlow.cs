@@ -23,6 +23,7 @@ namespace PasswordManagerAccess.Test
             public readonly bool IsBinary;
             public readonly string Text;
             public readonly byte[] Binary;
+            public readonly Func<string, string> TextFactory;
 
             private ResponseContent(string text)
             {
@@ -38,9 +39,19 @@ namespace PasswordManagerAccess.Test
                 Text = null;
             }
 
+            private ResponseContent(Func<string, string> textFactory)
+            {
+                IsBinary = false;
+                TextFactory = textFactory;
+                Text = null;
+                Binary = null;
+            }
+
             public static implicit operator ResponseContent(string text) => new ResponseContent(text);
 
             public static implicit operator ResponseContent(byte[] binary) => new ResponseContent(binary);
+
+            public static implicit operator ResponseContent(Func<string, string> textFactory) => new ResponseContent(textFactory);
         }
 
         //
@@ -353,9 +364,10 @@ namespace PasswordManagerAccess.Test
                 Assert.Contains(u, uri.AbsoluteUri);
 
             // Not all requests have content (GET has none, for example)
+            string contentStr = null;
             if (content != null)
             {
-                var contentStr = content.ReadAsStringAsync().Result;
+                contentStr = content.ReadAsStringAsync().Result;
                 foreach (var c in e.ContentFragments)
                     Assert.Contains(c, contentStr);
 
@@ -399,7 +411,7 @@ namespace PasswordManagerAccess.Test
             {
                 case RestResponse<string> text:
                     Assert.False(r.Content.IsBinary, ErrorMessage("Expected a text request, got binary"));
-                    text.Content = r.Content.Text;
+                    text.Content = r.Content.TextFactory?.Invoke(contentStr) ?? r.Content.Text;
                     break;
                 case RestResponse<byte[]> text:
                     Assert.True(r.Content.IsBinary, ErrorMessage("Expected a binary request, got text"));

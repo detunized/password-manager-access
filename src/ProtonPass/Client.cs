@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -164,6 +165,33 @@ namespace PasswordManagerAccess.ProtonPass
             return vaultInfo;
         }
 
+        // Alternative flows through the state machine (the numbered items are not consecutive steps):
+        // 1. New session: Authenticate -> LoadKeys -> done.
+        // 2. Saved session: LoadKeys -> done; if scopes are unknown, Refresh -> LoadKeys -> done.
+        // 3. Missing pass scope: (LoadKeys or Refresh) -> UnlockPass -> Refresh -> LoadKeys.
+        // 4. Expired access token: (LoadKeys, UnlockPass, or UnlockAccount) -> Refresh -> LoadKeys.
+        // 5. Missing locked scope: (LoadKeys, Refresh, or UnlockPass) -> UnlockAccount -> retry.
+        // 6. Expired refresh token: Refresh -> Authenticate -> LoadKeys.
+        //    If this refresh immediately follows a successful UnlockPass, login fails instead.
+        //
+        // "done" means returning a session after LoadKeys succeeds and confirms the pass scope.
+        // Recovery attempts are limited; repeated failures, other errors, and cancellation end login.
+        internal enum LoginStep
+        {
+            Authenticate, // Verify the account password and complete any required 2FA.
+            UnlockAccount, // Restore the locked scope on the current session with the account password.
+            Refresh, // Obtain new tokens and current scopes using the refresh token.
+            UnlockPass, // Verify the separate Pass password.
+            LoadKeys, // Fetch salts and the primary key, then check Pass access before finishing.
+        }
+
+        internal enum RefreshReason
+        {
+            MissingScopes,
+            ExpiredToken,
+            ExtraPassword,
+        }
+
         internal static async Task<Session> LogIn(
             string username,
             string password,
@@ -181,126 +209,125 @@ namespace PasswordManagerAccess.ProtonPass
                 useSystemJson: true
             );
 
-            // For the network traffic analysis it seems that there are two different access tokens. The first one
-            // is just for requesting the auth info and initiating the login session. After that is done and identity
-            // is verified, the second access token is issued. The first one is not used anymore. The second one is
-            // used to get the actual vault data.
+            var step = LoginStep.Authenticate;
+            var refreshReason = RefreshReason.MissingScopes;
 
-            // Load the previous session
-            var sessionId = await storage.LoadString("session-id", cancellationToken).ConfigureAwait(false);
-            var accessToken = await storage.LoadString("access-token", cancellationToken).ConfigureAwait(false);
-            var refreshToken = await storage.LoadString("refresh-token", cancellationToken).ConfigureAwait(false);
+            var authSession = await LoadSession(storage, cancellationToken).ConfigureAwait(false);
+            if (authSession != null)
+            {
+                SetAuthHeaders(authSession.Id, authSession.AccessToken, rest);
 
-            // Either it's the first time we're running or the storage is corrupted. We need to start from scratch.
-            if (sessionId.IsNullOrEmpty() || accessToken.IsNullOrEmpty() || refreshToken.IsNullOrEmpty())
-            {
-                // Get a fresh set of access tokens: access and refresh.
-                await FullLoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
-            }
-            else
-            {
-                // We have a session ID and the access token. Let's try to use them to access the vault.
-                rest.AddOrUpdateHeader("X-Pm-Uid", sessionId);
-                rest.AddOrUpdateHeader("Authorization", $"Bearer {accessToken}");
+                // Older saved sessions have no scopes. Refresh them to find out whether an extra password is needed.
+                step = authSession.Scopes is [] ? LoginStep.Refresh : LoginStep.LoadKeys;
             }
 
-            // The flow could go through the following steps:
-            // 1. The access token expired. We need to refresh it and try again.
-            // 2. 2FA is needed. We need to provide the 2FA passcode and try again.
-            // 3. The extra password is needed. We need to provide it and try again.
-            // 4. Download the vault.
-
-            // It's impossible to predict how many steps we need to go through exactly.
-            // Instead, we allow each of the following exceptions to happen only once.
-            // If they happen more than once that means there is some logic error in
-            // the client or the server is misbehaving.
+            // Limit recovery attempts across all login steps to prevent endless retries.
             var hadTokenExpired = false;
-            var hadLockedScope = false;
-            var hadPassScope = false;
-            string errorDetails;
+            var unlockedAccount = false;
+            var unlockedPass = false;
+            var resumeAfterAccountUnlock = LoginStep.LoadKeys;
 
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
+
                 try
                 {
-                    // 1. Get the key salts
-                    // At this point we're very likely to fail, so we do this first. It seems that when an access token is a bit old and is still good
-                    // for downloading some data, it's not good enough to get the salts. We need a fresh one.
-                    var salts = await RequestKeySalts(rest, cancellationToken).ConfigureAwait(false);
+                    switch (step)
+                    {
+                        case LoginStep.Authenticate:
+                        {
+                            // Obtain account credentials through the password handshake and any required 2FA.
+                            // An expired refresh token can require login with the existing session.
+                            if (authSession == null)
+                                await GetBasicSessionAndUpdate(storage, rest, cancellationToken).ConfigureAwait(false);
 
-                    // 2. Get the user info that contains the user keys
-                    var primaryKey = await RequestUserPrimaryKey(rest, cancellationToken).ConfigureAwait(false);
+                            authSession = await LoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                            step = LoginStep.LoadKeys;
+                            break;
+                        }
+                        case LoginStep.UnlockAccount:
+                        {
+                            await UnlockAccount(username, password, rest, cancellationToken).ConfigureAwait(false);
+                            unlockedAccount = true;
+                            step = resumeAfterAccountUnlock;
+                            break;
+                        }
+                        case LoginStep.Refresh:
+                        {
+                            // Replace expired tokens or pick up scopes granted since the token was issued.
+                            authSession = await TryRefreshAuthSessionAndUpdate(authSession!, storage, rest, cancellationToken).ConfigureAwait(false);
+                            if (authSession == null)
+                            {
+                                if (refreshReason == RefreshReason.ExtraPassword)
+                                    throw new InternalErrorException("Session expired after the extra password. Please log in again.");
 
-                    // 3. Derive the key passphrase
-                    // The salt seems optional in case of the older accounts. Not sure how to test this IRL.
-                    // When there's no salt, the "master" password is the key password.
-                    var keyPassphrase = DeriveKeyPassphrase(password, salts.FirstOrDefault(x => x.Id == primaryKey.Id)?.Salt);
+                                step = LoginStep.Authenticate;
+                                break;
+                            }
 
-                    // Done. This should be enough to download the vaults or items.
-                    return new Session(primaryKey, keyPassphrase, rest, transport);
+                            step = LoginStep.LoadKeys;
+                            break;
+                        }
+                        case LoginStep.UnlockPass:
+                        {
+                            if (unlockedPass)
+                                throw new InternalErrorException("Failed to log in: pass scope is still missing after the extra password.");
+
+                            // This is the Pass-specific extra password, separate from account login and 2FA.
+                            await DoAuthWithExtraPassword(username, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                            unlockedPass = true;
+
+                            // Unlocking grants access, but only a refreshed token carries the new scope.
+                            refreshReason = RefreshReason.ExtraPassword;
+                            step = LoginStep.Refresh;
+                            break;
+                        }
+                        case LoginStep.LoadKeys:
+                        {
+                            // Request salts first to detect expired or locked tokens before prompting.
+                            // This endpoint can reject stale tokens that still work for other requests.
+                            var salts = await RequestKeySalts(rest, cancellationToken).ConfigureAwait(false);
+                            var primaryKey = await RequestUserPrimaryKey(rest, cancellationToken).ConfigureAwait(false);
+
+                            // Core endpoints can succeed even when the token cannot access Pass.
+                            if (!authSession!.Scopes.Contains("pass"))
+                            {
+                                step = LoginStep.UnlockPass;
+                                break;
+                            }
+
+                            // Older accounts may have no salt, in which case the password is the key passphrase.
+                            var keyPassphrase = DeriveKeyPassphrase(password, salts.FirstOrDefault(x => x.Id == primaryKey.Id)?.Salt);
+                            return new Session(primaryKey, keyPassphrase, rest, transport);
+                        }
+                        default:
+                            throw new InternalErrorException($"Unexpected login step: {step}");
+                    }
                 }
-                catch (TokenExpiredException)
+                // Authentication can install intermediate credentials for 2FA. Don't recover it using the previous authSession.
+                catch (TokenExpiredException) when (step is LoginStep.LoadKeys or LoginStep.UnlockPass or LoginStep.UnlockAccount)
                 {
                     if (hadTokenExpired)
-                    {
-                        errorDetails = "multiple token expired exceptions";
-                        break;
-                    }
+                        throw new InternalErrorException("Failed to log in: access token expired again after refreshing.");
 
                     hadTokenExpired = true;
-
-                    if (
-                        refreshToken.IsNullOrEmpty()
-                        || !await TryRefreshAuthSessionAndUpdate(sessionId!, refreshToken, storage, rest, cancellationToken).ConfigureAwait(false)
-                    )
-                    {
-                        // The refresh token is expired. We need to do a full login.
-                        await FullLoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
-                    }
+                    refreshReason = RefreshReason.ExpiredToken;
+                    step = LoginStep.Refresh;
                 }
-                catch (MissingLockedScopeException)
+                catch (MissingLockedScopeException) when (step is LoginStep.LoadKeys or LoginStep.Refresh or LoginStep.UnlockPass)
                 {
-                    if (hadLockedScope)
-                    {
-                        errorDetails = "multiple missing locked scope exceptions";
-                        break;
-                    }
+                    if (unlockedAccount)
+                        throw new InternalErrorException("Failed to log in: the locked scope is still missing after account unlock.");
 
-                    hadLockedScope = true;
-
-                    // We already have a session, so we don't need a full login, only the SRP part.
-                    await LoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                    resumeAfterAccountUnlock = step;
+                    step = LoginStep.UnlockAccount;
                 }
-                catch (MissingPassScopeException)
+                catch (MissingPassScopeException) when (step is LoginStep.LoadKeys or LoginStep.Refresh)
                 {
-                    if (hadPassScope)
-                    {
-                        errorDetails = "multiple missing pass scope exceptions";
-                        break;
-                    }
-
-                    hadPassScope = true;
-
-                    // The pass scope is missing. This means we need to provide the extra password.
-                    await DoAuthWithExtraPassword(username, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                    step = LoginStep.UnlockPass;
                 }
             }
-
-            throw new InternalErrorException($"Failed to download the vault: {errorDetails}");
-        }
-
-        // Side effects: modifies the storage, updates the headers on the rest client, the UI.
-        internal static async Task FullLoginAndUpdate(
-            string username,
-            string password,
-            IAsyncUi ui,
-            IAsyncSecureStorage storage,
-            RestClient rest,
-            CancellationToken cancellationToken
-        )
-        {
-            await GetBasicSessionAndUpdate(storage, rest, cancellationToken).ConfigureAwait(false);
-            await LoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
         }
 
         // Side effects: modifies the storage, updates the headers on the rest client
@@ -309,18 +336,23 @@ namespace PasswordManagerAccess.ProtonPass
             // To request this session we don't need any authentication. This session is only good for requesting the auth info.
             var session = await RequestNewAuthSession(rest, cancellationToken).ConfigureAwait(false);
 
-            // We save the session ID only. The access and the refresh tokens are only good for requesting
-            // the auth info at this point. They don't give any other access. We save them after
-            // the authorization is granted. The rest we erase.
-            await StoreSession(session.Id, null, null, storage, cancellationToken).ConfigureAwait(false);
+            // Basic session tokens are only good for requesting auth info. Save the session after login instead.
+            await StoreSession(null, storage, cancellationToken).ConfigureAwait(false);
 
-            rest.AddOrUpdateHeader("X-Pm-Uid", session.Id);
-            rest.AddOrUpdateHeader("Authorization", $"Bearer {session.AccessToken}");
+            SetAuthHeaders(session.Id, session.AccessToken, rest);
+        }
+
+        internal record AuthSession
+        {
+            public required string Id { get; init; }
+            public required string AccessToken { get; init; }
+            public required string RefreshToken { get; init; }
+            public required string[] Scopes { get; init; }
         }
 
         // This function is full of side effects. It modifies the REST client, the storage and the UI.
         // The REST is expected to be configured with a basic session at this point.
-        internal static async Task LoginAndUpdate(
+        internal static async Task<AuthSession> LoginAndUpdate(
             string username,
             string password,
             IAsyncUi ui,
@@ -351,22 +383,28 @@ namespace PasswordManagerAccess.ProtonPass
                     var auth = await SubmitSrpProof(username, authInfo.SrpSession, proof, rest, cancellationToken).ConfigureAwait(false);
 
                     // Update the session auth
-                    rest.AddOrUpdateHeader("X-Pm-Uid", auth.SessionId);
-                    rest.AddOrUpdateHeader("Authorization", $"Bearer {auth.AccessToken}");
+                    SetAuthHeaders(auth.SessionId, auth.AccessToken, rest);
 
                     // 4. Check if we need to provide 2FA
-                    if (auth.Mfa.Enabled != 0)
-                        await DoMultiFactorAuth(auth.Mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                    var scopes =
+                        auth.Mfa.Enabled != 0
+                            ? await DoMultiFactorAuth(auth.Mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false)
+                            : auth.Scopes ?? throw new InternalErrorException("Account login response did not include scopes");
 
-                    // Once the auth has been granted, the tokens returned by the server give full access to the vault.
-                    // They need to be saved for the next sessions.
-                    await StoreSession(auth.SessionId, auth.AccessToken, auth.RefreshToken, storage, cancellationToken).ConfigureAwait(false);
+                    var session = new AuthSession
+                    {
+                        Id = auth.SessionId,
+                        AccessToken = auth.AccessToken,
+                        RefreshToken = auth.RefreshToken,
+                        Scopes = scopes,
+                    };
+                    await UpdateSession(session, storage, rest, cancellationToken).ConfigureAwait(false);
 
                     rest.RemoveHeader("X-Pm-Human-Verification-Token-Type");
                     rest.RemoveHeader("X-Pm-Human-Verification-Token");
 
                     // Done
-                    return;
+                    return session;
                 }
                 catch (NeedCaptchaException e)
                 {
@@ -395,7 +433,39 @@ namespace PasswordManagerAccess.ProtonPass
             throw new InternalErrorException("Failed to login");
         }
 
-        internal static async Task DoMultiFactorAuth(
+        internal static async Task UnlockAccount(string username, string password, RestClient rest, CancellationToken cancellationToken)
+        {
+            var authInfo = await RequestAuthInfo(username, rest, cancellationToken).ConfigureAwait(false);
+            var proof = Srp.GenerateProofs(
+                version: authInfo.Version,
+                password: password,
+                username: username,
+                saltBytes: authInfo.Salt.Decode64(),
+                serverEphemeralBytes: authInfo.ServerEphemeral.Decode64(),
+                modulusBytes: Srp.ParseModulus(authInfo.Modulus)
+            );
+
+            var response = await rest.PutJsonAsync<Model.Unlock>(
+                    "core/v4/users/unlock",
+                    new Dictionary<string, object>
+                    {
+                        ["ClientEphemeral"] = proof.ClientEphemeral.ToBase64(),
+                        ["ClientProof"] = proof.ClientProof.ToBase64(),
+                        ["SRPSession"] = authInfo.SrpSession,
+                    },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessful)
+                throw MakeError(response);
+
+            if (!CryptographicOperations.FixedTimeEquals(response.Data!.ServerProof.Decode64(), proof.ServerProof))
+                throw new InternalErrorException("Unexpected server proof during account unlock");
+        }
+
+        // Returns the scopes granted after the selected 2FA method succeeds.
+        internal static async Task<string[]> DoMultiFactorAuth(
             Model.Mfa mfa,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
@@ -407,20 +477,19 @@ namespace PasswordManagerAccess.ProtonPass
 
             if ((mfa.Enabled & MfaGoogleAuthEnabled) != 0)
             {
-                await DoTotpMultiFactorAuth(mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
-                return;
+                return await DoTotpMultiFactorAuth(mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
             }
 
             if ((mfa.Enabled & MfaFido2Enabled) != 0)
             {
-                await DoFido2MultiFactorAuth(mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
-                return;
+                return await DoFido2MultiFactorAuth(mfa, ui, storage, rest, cancellationToken).ConfigureAwait(false);
             }
 
             throw new InternalErrorException($"Unknown 2FA method {mfa.Enabled}");
         }
 
-        internal static async Task DoTotpMultiFactorAuth(
+        // Returns the scopes from the successful TOTP verification response.
+        internal static async Task<string[]> DoTotpMultiFactorAuth(
             Model.Mfa mfa,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
@@ -434,7 +503,7 @@ namespace PasswordManagerAccess.ProtonPass
                 if (result == IAsyncUi.PasscodeResult.Cancel)
                     throw new CanceledMultiFactorException("Google Authenticator 2FA step cancelled by the user");
 
-                var response = await rest.PostJsonAsync<Model.Response>(
+                var response = await rest.PostJsonAsync<Model.GrantedScopes>(
                         "auth/v4/2fa",
                         new Dictionary<string, object> { ["TwoFactorCode"] = result.Passcode },
                         cancellationToken
@@ -442,22 +511,18 @@ namespace PasswordManagerAccess.ProtonPass
                     .ConfigureAwait(false);
 
                 if (response.IsSuccessful)
-                    return;
+                    return response.Data!.Scopes ?? throw new InternalErrorException("TOTP verification response did not include scopes");
 
                 var error = MakeError(response);
-                if (error is BadCredentialsException)
-                {
-                    if (attempt == MaxGoogleAuthAttempts - 1)
-                        throw new BadMultiFactorException("Too many failed attempts to provide the Google Authenticator passcode");
-                }
-                else
-                {
+                if (error is not BadCredentialsException)
                     throw error;
-                }
             }
+
+            throw new BadMultiFactorException("Too many failed attempts to provide the Google Authenticator passcode");
         }
 
-        internal static Task DoFido2MultiFactorAuth(
+        // FIDO2 would return the granted scopes, but this method is not implemented yet.
+        internal static Task<string[]> DoFido2MultiFactorAuth(
             Model.Mfa mfa,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
@@ -516,10 +581,8 @@ namespace PasswordManagerAccess.ProtonPass
             throw new BadMultiFactorException("Too many failed attempts to provide the extra password");
         }
 
-        // This function returns an updated client on success
-        internal static async Task<bool> TryRefreshAuthSessionAndUpdate(
-            string sessionId,
-            string refreshToken,
+        internal static async Task<AuthSession?> TryRefreshAuthSessionAndUpdate(
+            AuthSession authSession,
             IAsyncSecureStorage storage,
             RestClient rest,
             CancellationToken cancellationToken
@@ -527,37 +590,71 @@ namespace PasswordManagerAccess.ProtonPass
         {
             try
             {
-                var session = await RefreshAuthSession(sessionId, refreshToken, rest, cancellationToken).ConfigureAwait(false);
+                var session = await RefreshAuthSession(authSession.Id, authSession.RefreshToken, rest, cancellationToken).ConfigureAwait(false);
+                var updatedSession = new AuthSession
+                {
+                    Id = session.Id,
+                    AccessToken = session.AccessToken,
+                    RefreshToken = session.RefreshToken,
+                    Scopes = session.Scopes ?? throw new InternalErrorException("Auth refresh response did not include scopes"),
+                };
 
-                // Save for the next session
-                await StoreSession(session.Id, session.AccessToken, session.RefreshToken, storage, cancellationToken).ConfigureAwait(false);
-
-                // Update the session auth
-                rest.AddOrUpdateHeader("X-Pm-Uid", session.Id);
-                rest.AddOrUpdateHeader("Authorization", $"Bearer {session.AccessToken}");
-
-                return true;
+                await UpdateSession(updatedSession, storage, rest, cancellationToken).ConfigureAwait(false);
+                return updatedSession;
             }
             catch (TokenExpiredException)
             {
                 // The refresh token is expired as well. Erase everything and start from scratch.
-                await StoreSession(sessionId, null, null, storage, cancellationToken).ConfigureAwait(false);
+                await StoreSession(null, storage, cancellationToken).ConfigureAwait(false);
 
-                return false;
+                return null;
             }
         }
 
-        internal static async Task StoreSession(
-            string? sessionId,
-            string? accessToken,
-            string? refreshToken,
+        internal static async Task UpdateSession(
+            AuthSession session,
             IAsyncSecureStorage storage,
+            RestClient rest,
             CancellationToken cancellationToken
         )
         {
-            await storage.StoreString("session-id", sessionId, cancellationToken).ConfigureAwait(false);
-            await storage.StoreString("access-token", accessToken, cancellationToken).ConfigureAwait(false);
-            await storage.StoreString("refresh-token", refreshToken, cancellationToken).ConfigureAwait(false);
+            await StoreSession(session, storage, cancellationToken).ConfigureAwait(false);
+            SetAuthHeaders(session.Id, session.AccessToken, rest);
+        }
+
+        internal static void SetAuthHeaders(string sessionId, string accessToken, RestClient rest)
+        {
+            rest.AddOrUpdateHeader("X-Pm-Uid", sessionId);
+            rest.AddOrUpdateHeader("Authorization", $"Bearer {accessToken}");
+        }
+
+        internal static async Task<AuthSession?> LoadSession(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+        {
+            // TODO: Convert this to a single JSON object
+            var sessionId = await storage.LoadString("session-id", cancellationToken).ConfigureAwait(false);
+            var accessToken = await storage.LoadString("access-token", cancellationToken).ConfigureAwait(false);
+            var refreshToken = await storage.LoadString("refresh-token", cancellationToken).ConfigureAwait(false);
+            var scopes = await storage.LoadString("scopes", cancellationToken).ConfigureAwait(false);
+
+            // TODO: Scopes are optional for backwards compatibility. Remove this check after a while.
+            if (sessionId.IsNullOrEmpty() || accessToken.IsNullOrEmpty() || refreshToken.IsNullOrEmpty())
+                return null;
+
+            return new AuthSession
+            {
+                Id = sessionId,
+                AccessToken = accessToken,
+                RefreshToken = refreshToken,
+                Scopes = scopes?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [],
+            };
+        }
+
+        internal static async Task StoreSession(AuthSession? session, IAsyncSecureStorage storage, CancellationToken cancellationToken)
+        {
+            await storage.StoreString("session-id", session?.Id, cancellationToken).ConfigureAwait(false);
+            await storage.StoreString("access-token", session?.AccessToken, cancellationToken).ConfigureAwait(false);
+            await storage.StoreString("refresh-token", session?.RefreshToken, cancellationToken).ConfigureAwait(false);
+            await storage.StoreString("scopes", session == null ? null : string.Join(" ", session.Scopes), cancellationToken).ConfigureAwait(false);
         }
 
         internal static async Task<Model.Session> RequestNewAuthSession(RestClient rest, CancellationToken cancellationToken)

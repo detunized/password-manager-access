@@ -12,6 +12,12 @@ namespace PasswordManagerAccess.ProtonPass
 {
     internal static class Model
     {
+        public class GrantedScopes : Response
+        {
+            [JsonPropertyName("Scopes")]
+            public required string[] Scopes { get; init; }
+        }
+
         public class Response
         {
             [JsonPropertyName("Code")]
@@ -71,8 +77,9 @@ namespace PasswordManagerAccess.ProtonPass
             [JsonRequired]
             public string TokenType { get; set; } = "";
 
+            // Optional, as a basic session may not have any granted scopes yet.
             [JsonPropertyName("Scopes")]
-            public object[]? Scopes { get; set; }
+            public string[]? Scopes { get; init; }
 
             [JsonPropertyName("UID")]
             [JsonRequired]
@@ -105,6 +112,12 @@ namespace PasswordManagerAccess.ProtonPass
 
             [JsonPropertyName("Username")]
             public string Username { get; set; } = "";
+        }
+
+        public class Unlock : Response
+        {
+            [JsonPropertyName("ServerProof")]
+            public required string ServerProof { get; init; }
         }
 
         internal class ExtraAuthInfo : Response
@@ -154,7 +167,7 @@ namespace PasswordManagerAccess.ProtonPass
             public string RefreshToken { get; set; } = "";
 
             [JsonPropertyName("Scopes")]
-            public string[] Scopes { get; set; } = [];
+            public required string[] Scopes { get; init; }
 
             [JsonPropertyName("UID")]
             [JsonRequired]
