@@ -140,7 +140,12 @@ namespace PasswordManagerAccess.Common
             try
             {
                 // TODO: Dispose this
-                var request = new HttpRequestMessage(method, uri) { Content = content };
+                var request = new HttpRequestMessage(method, uri)
+                {
+                    Content = content,
+                    Version = HttpVersion.Version20,
+                    VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+                };
 
                 // Set headers
                 foreach (var h in headers)
@@ -224,7 +229,12 @@ namespace PasswordManagerAccess.Common
             try
             {
                 // TODO: Dispose this
-                var request = new HttpRequestMessage(method, uri) { Content = content };
+                var request = new HttpRequestMessage(method, uri)
+                {
+                    Content = content,
+                    Version = HttpVersion.Version20,
+                    VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+                };
 
                 // Set headers
                 foreach (var h in headers)
@@ -317,12 +327,6 @@ namespace PasswordManagerAccess.Common
 
             // Extract cookies
             return jar.GetCookies(uri).Cast<Cookie>().ToDictionary(x => x.Name, x => x.Value);
-        }
-
-        private static bool IsBinaryResponse(HttpResponseMessage response)
-        {
-            // When "Content-Type" is present and is set to "application/octet-stream" it's binary
-            return response.Content.Headers.TryGetValues("Content-Type", out var contentType) && contentType.Contains("application/octet-stream");
         }
 
         private RestTransport(HttpClient http)
