@@ -206,7 +206,14 @@ namespace PasswordManagerAccess.ProtonPass
             var rest = new RestClient(
                 transport,
                 BaseUrl,
-                defaultHeaders: new Dictionary<string, string> { ["X-Pm-Appversion"] = AppVersion, ["User-Agent"] = UserAgent },
+                defaultHeaders: new Dictionary<string, string>
+                {
+                    // Same order as the Android client
+                    ["X-Pm-Appversion"] = AppVersion,
+                    ["X-Pm-Locale"] = "en",
+                    ["User-Agent"] = UserAgent,
+                    ["Accept"] = "application/vnd.protonmail.v1+json",
+                },
                 useSystemJson: true
             );
 
@@ -346,6 +353,12 @@ namespace PasswordManagerAccess.ProtonPass
         // Side effects: modifies the storage, updates the headers on the rest client
         internal static async Task GetBasicSessionAndUpdate(IAsyncSecureStorage storage, RestClient rest, CancellationToken cancellationToken)
         {
+            // Recovery may leave expired credentials or a verification token on the previous session.
+            rest.RemoveHeader("Authorization");
+            rest.RemoveHeader("X-Pm-Uid");
+            rest.RemoveHeader("X-Pm-Human-Verification-Token");
+            rest.RemoveHeader("X-Pm-Human-Verification-Token-Type");
+
             // To request this session we don't need any authentication. This session is only good for requesting the auth info.
             var session = await RequestNewAuthSession(rest, cancellationToken).ConfigureAwait(false);
 
@@ -467,6 +480,8 @@ namespace PasswordManagerAccess.ProtonPass
                 )
                 .ConfigureAwait(false);
 
+            UpdateCookies(response, rest);
+
             if (!response.IsSuccessful)
                 throw MakeError(response);
 
@@ -507,6 +522,8 @@ namespace PasswordManagerAccess.ProtonPass
                         cancellationToken
                     )
                     .ConfigureAwait(false);
+
+                UpdateCookies(response, rest);
 
                 // A required JSON property may still contain null.
                 if (response.IsSuccessful)
@@ -615,6 +632,23 @@ namespace PasswordManagerAccess.ProtonPass
             rest.AddOrUpdateHeader("Authorization", $"Bearer {accessToken}");
         }
 
+        internal static void UpdateCookies(RestResponse response, RestClient rest)
+        {
+            if (response.Cookies == null)
+                return;
+
+            foreach (var name in ApiCookieNames)
+            {
+                if (!response.Cookies.TryGetValue(name, out var value))
+                    continue;
+
+                if (value.Length == 0)
+                    rest.RemoveCookie(name);
+                else
+                    rest.AddOrUpdateCookie(name, value);
+            }
+        }
+
         internal static async Task<AuthSession?> LoadSession(IAsyncSecureStorage storage, CancellationToken cancellationToken)
         {
             // TODO: Convert this to a single JSON object
@@ -631,6 +665,7 @@ namespace PasswordManagerAccess.ProtonPass
                 Id = sessionId,
                 AccessToken = accessToken,
                 RefreshToken = refreshToken,
+
                 // Older stored sessions have no scopes; refresh them to discover the current scopes.
                 Scopes = scopes?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [],
             };
@@ -646,11 +681,19 @@ namespace PasswordManagerAccess.ProtonPass
 
         internal static async Task<Model.Session> RequestNewAuthSession(RestClient rest, CancellationToken cancellationToken)
         {
-            var response = await rest.PostJsonAsync<Model.Session>("auth/v4/sessions", RestClient.JsonBlank, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessful)
-                throw MakeError(response);
+            var response = await rest.PostJsonAsync<Model.Session>(
+                    "auth/v4/sessions",
+                    new Dictionary<string, object> { ["Payload"] = Challenge.CreatePayload(forLogin: false) },
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
-            return response.Data!;
+            UpdateCookies(response, rest);
+
+            if (response.IsSuccessful)
+                return response.Data!;
+
+            throw MakeError(response);
         }
 
         internal static async Task<Model.Session> RefreshAuthSession(
@@ -674,10 +717,12 @@ namespace PasswordManagerAccess.ProtonPass
                 )
                 .ConfigureAwait(false);
 
-            if (!response.IsSuccessful)
-                throw MakeError(response);
+            UpdateCookies(response, rest);
 
-            return response.Data!;
+            if (response.IsSuccessful)
+                return response.Data!;
+
+            throw MakeError(response);
         }
 
         internal static async Task<Model.AuthInfo> RequestAuthInfo(string username, RestClient rest, CancellationToken cancellationToken)
@@ -689,10 +734,12 @@ namespace PasswordManagerAccess.ProtonPass
                 )
                 .ConfigureAwait(false);
 
-            if (!response.IsSuccessful)
-                throw MakeError(response);
+            UpdateCookies(response, rest);
 
-            return response.Data!;
+            if (response.IsSuccessful)
+                return response.Data!;
+
+            throw MakeError(response);
         }
 
         internal static async Task<Model.SrpData> RequestExtraAuthInfo(string username, RestClient rest, CancellationToken cancellationToken)
@@ -702,10 +749,13 @@ namespace PasswordManagerAccess.ProtonPass
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            if (!response.IsSuccessful)
-                throw MakeError(response);
 
-            return response.Data!.SrpData;
+            UpdateCookies(response, rest);
+
+            if (response.IsSuccessful)
+                return response.Data!.SrpData;
+
+            throw MakeError(response);
         }
 
         internal static async Task<Model.Auth> SubmitSrpProof(
@@ -724,14 +774,18 @@ namespace PasswordManagerAccess.ProtonPass
                         ["ClientEphemeral"] = proof.ClientEphemeral.ToBase64(),
                         ["ClientProof"] = proof.ClientProof.ToBase64(),
                         ["SRPSession"] = srpSession,
+                        ["Payload"] = Challenge.CreatePayload(forLogin: true),
                     },
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            if (!response.IsSuccessful)
-                throw MakeError(response);
 
-            return response.Data!;
+            UpdateCookies(response, rest);
+
+            if (response.IsSuccessful)
+                return response.Data!;
+
+            throw MakeError(response);
         }
 
         internal static async Task SubmitExtraSrpProof(string srpSession, Srp.Proofs proof, RestClient rest, CancellationToken cancellationToken)
@@ -747,8 +801,13 @@ namespace PasswordManagerAccess.ProtonPass
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            if (!response.IsSuccessful)
-                throw MakeError(response);
+
+            UpdateCookies(response, rest);
+
+            if (response.IsSuccessful)
+                return;
+
+            throw MakeError(response);
         }
 
         internal static async Task<OneOf<VaultInfo, NoVault>> DownloadVaultInfo(string vaultId, Session session, CancellationToken cancellationToken)
@@ -850,15 +909,19 @@ namespace PasswordManagerAccess.ProtonPass
         internal static async Task<Model.KeySalt[]> RequestKeySalts(RestClient rest, CancellationToken cancellationToken)
         {
             var response = await rest.GetAsync<Model.SaltsResponse>("core/v4/keys/salts", cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessful)
-                throw MakeError(response);
 
-            return response.Data!.KeySalts;
+            UpdateCookies(response, rest);
+
+            if (response.IsSuccessful)
+                return response.Data!.KeySalts;
+
+            throw MakeError(response);
         }
 
         internal static async Task<Model.UserKey> RequestUserPrimaryKey(RestClient rest, CancellationToken cancellationToken)
         {
             var response = await rest.GetAsync<Model.UserResponse>("core/v4/users", cancellationToken).ConfigureAwait(false);
+            UpdateCookies(response, rest);
             if (!response.IsSuccessful)
                 throw MakeError(response);
 
@@ -934,6 +997,7 @@ namespace PasswordManagerAccess.ProtonPass
                 iv: encryptedShareInfo.Sub(0, 12),
                 adata: "vaultcontent".ToBytes()
             );
+
             return Protobuf.Vault.Parser.ParseFrom(shareInfoProto);
         }
 
@@ -1111,9 +1175,13 @@ namespace PasswordManagerAccess.ProtonPass
         // Android protocol
         internal const string BaseUrl = "https://pass-api.proton.me";
 
-        // Keep the version and User-Agent paired, as in the Proton Pass Android client.
+        // Keep the version, User-Agent and Challenge.CreateDeviceFrame paired, as in the Proton Pass Android client.
+        // Android builds the User-Agent from Build.BRAND, which is lowercase on Pixel phones.
         internal const string AppVersion = "android-pass@1.40.3";
-        internal const string UserAgent = "ProtonPass/1.40.3 (Android 16; Google Pixel 9)";
+        internal const string UserAgent = "ProtonPass/1.40.3 (Android 16; google Pixel 9)";
+
+        // These API cookies accompany authentication and subsequent vault requests.
+        internal static readonly string[] ApiCookieNames = ["Session-Id", "Tag"];
 
         internal const int MaxExtraPasswordAttempts = 3;
         internal const int MaxFullLoginAttempts = 2;

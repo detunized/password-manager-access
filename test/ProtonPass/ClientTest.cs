@@ -5,6 +5,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Numerics;
@@ -22,20 +23,142 @@ namespace PasswordManagerAccess.Test.ProtonPass;
 public class ClientTest : TestBase
 {
     [Fact]
-    public async Task LogIn_sends_current_Android_client_headers()
+    public async Task LogIn_explicitly_carries_API_cookies_between_authentication_and_vault_requests()
     {
         // Arrange
         var transport = new RestFlow()
-            .Post("""{"Code":2028,"Error":"Login temporarily restricted"}""", HttpStatusCode.UnprocessableEntity)
+            .Post(GetFixture("sessions"), cookies: new() { ["Session-Id"] = "initial-session", ["Tag"] = "initial-tag" })
             .ExpectUrl("/auth/v4/sessions")
-            .ExpectHeader("X-Pm-Appversion", "android-pass@1.40.3")
-            .ExpectHeader("User-Agent", "ProtonPass/1.40.3 (Android 16; Google Pixel 9)");
+            .Post(GetFixture("auth-info"), cookies: new() { ["Tag"] = "updated-tag" })
+            .ExpectUrl("/auth/v4/info")
+            .ExpectCookie("Session-Id", "initial-session")
+            .ExpectCookie("Tag", "initial-tag")
+            .Post(AuthResponse(["full", "pass"]), cookies: new() { ["Session-Id"] = "authenticated-session" })
+            .ExpectUrl("/auth/v4")
+            .ExpectCookie("Session-Id", "initial-session")
+            .ExpectCookie("Tag", "updated-tag");
+        Keys(transport, "access");
+        transport
+            .Get("""{"Code":1000,"Shares":[]}""")
+            .ExpectUrl("/pass/v1/share")
+            .ExpectCookie("Session-Id", "authenticated-session")
+            .ExpectCookie("Tag", "updated-tag");
+
+        // Act
+        using var session = await Client.LogIn("username", "password", new Ui(), new MemoryStorage(), transport, CancellationToken.None);
+        var vaults = await Client.ListAllVaults(session, CancellationToken.None);
+
+        // Assert
+        vaults.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RequestAuthInfo_carries_cookies_returned_with_an_error_to_the_next_request()
+    {
+        // Arrange
+        RestClient rest = new RestFlow { UseSystemJson = true }
+            .Post("""{"Code":1001,"Error":"Temporary error"}""", HttpStatusCode.BadRequest, cookies: new() { ["Tag"] = "updated-tag" })
+            .Post(GetFixture("auth-info"))
+            .ExpectCookie("Tag", "updated-tag");
+
+        // Act
+        var failedRequest = () => Client.RequestAuthInfo("username", rest, CancellationToken.None);
+        await failedRequest.ShouldThrowAsync<InternalErrorException>();
+        var info = await Client.RequestAuthInfo("username", rest, CancellationToken.None);
+
+        // Assert
+        info.SrpSession.ShouldBe("b9383fa145662386c91b7c440c2a4720");
+    }
+
+    [Fact]
+    public void UpdateCookies_only_updates_known_API_cookies_and_preserves_missing_values()
+    {
+        // Arrange
+        var rest = new RestClient(null);
+        rest.AddOrUpdateCookie("Session-Id", "session");
+        rest.AddOrUpdateCookie("Tag", "old-tag");
+        var response = new RestResponse
+        {
+            Cookies = new() { ["Tag"] = "new-tag", ["Unrelated"] = "ignored" },
+        };
+
+        // Act
+        Client.UpdateCookies(response, rest);
+        Client.UpdateCookies(new RestResponse(), rest);
+
+        // Assert
+        rest.DefaultCookies.ShouldBeEquivalentTo(new Dictionary<string, string> { ["Session-Id"] = "session", ["Tag"] = "new-tag" });
+    }
+
+    [Fact]
+    public void UpdateCookies_removes_an_explicitly_empty_API_cookie()
+    {
+        // Arrange
+        var rest = new RestClient(null);
+        rest.AddOrUpdateCookie("Tag", "old-tag");
+        var response = new RestResponse { Cookies = new() { ["Tag"] = "" } };
+
+        // Act
+        Client.UpdateCookies(response, rest);
+
+        // Assert
+        rest.DefaultCookies.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task LogIn_sends_current_Android_client_headers_in_Android_order()
+    {
+        // Arrange
+        var headers = new List<(string Name, string Value)>();
+        using var transport = new RestTransport(request =>
+        {
+            headers.AddRange(request.Headers.NonValidated.Select(x => (x.Key, x.Value.ToString())));
+            return Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                {
+                    Content = new StringContent("""{"Code":2028,"Error":"Login temporarily restricted"}"""),
+                }
+            );
+        });
 
         // Act
         var act = () => Client.LogIn("username", "password", null!, new NullStorage(), transport, CancellationToken.None);
 
         // Assert
         await act.ShouldThrowAsync<InternalErrorException>();
+        headers.ShouldBe(
+            [
+                ("X-Pm-Appversion", "android-pass@1.40.3"),
+                ("X-Pm-Locale", "en"),
+                ("User-Agent", "ProtonPass/1.40.3 (Android 16; google Pixel 9)"),
+                ("Accept", "application/vnd.protonmail.v1+json"),
+            ]
+        );
+    }
+
+    [Fact]
+    public async Task GetBasicSessionAndUpdate_drops_stale_authentication_before_requesting_a_session()
+    {
+        // Arrange
+        using var transport = new RestTransport(request =>
+        {
+            request.Headers.Contains("Authorization").ShouldBeFalse();
+            request.Headers.Contains("X-Pm-Uid").ShouldBeFalse();
+            request.Headers.Contains("X-Pm-Human-Verification-Token").ShouldBeFalse();
+            request.Headers.Contains("X-Pm-Human-Verification-Token-Type").ShouldBeFalse();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(GetFixture("sessions")) });
+        });
+        var rest = new RestClient(transport, Client.BaseUrl, useSystemJson: true);
+        Client.SetAuthHeaders("expired-id", "expired-token", rest);
+        rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token", "previous-verification");
+        rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token-Type", "captcha");
+
+        // Act
+        await Client.GetBasicSessionAndUpdate(new NullStorage(), rest, CancellationToken.None);
+
+        // Assert
+        rest.DefaultHeaders["Authorization"].ShouldBe("Bearer gx6unefgftd3dem4uaf2ajimi4l4cgjq");
+        rest.DefaultHeaders["X-Pm-Uid"].ShouldBe("mbv6z4cpi4mseqh2wbljnrynlbr7lcqm");
     }
 
     [Fact]
@@ -44,7 +167,14 @@ public class ClientTest : TestBase
         // Arrange
         var rest = new RestFlow { UseSystemJson = true }
             .Post(GetFixture("sessions"))
-            .ExpectUrl("/auth/v4/sessions");
+            .ExpectUrl("/auth/v4/sessions")
+            .ExpectContent(content =>
+            {
+                var frame = JsonNode.Parse(content)!["Payload"]!["pass-android-v4-challenge-0"]!.AsObject();
+                frame["v"]!.GetValue<string>().ShouldBe("2.0.7");
+                frame.ContainsKey("type").ShouldBeFalse();
+                frame.ContainsKey("keydownUsername").ShouldBeFalse();
+            });
 
         // Act
         var session = await Client.RequestNewAuthSession(rest, CancellationToken.None);
@@ -54,6 +184,34 @@ public class ClientTest : TestBase
         session.TokenType.ShouldBe("Bearer");
         session.AccessToken.ShouldBe("gx6unefgftd3dem4uaf2ajimi4l4cgjq");
         session.Id.ShouldBe("mbv6z4cpi4mseqh2wbljnrynlbr7lcqm");
+    }
+
+    [Fact]
+    public async Task SubmitSrpProof_sends_a_device_frame_without_username_interaction_history()
+    {
+        // Arrange
+        var rest = new RestFlow { UseSystemJson = true }
+            .Post(AuthResponse(["full", "pass"]))
+            .ExpectUrl("/auth/v4")
+            .ExpectContent(content =>
+            {
+                var body = JsonNode.Parse(content)!;
+                body["Username"]!.GetValue<string>().ShouldBe("username");
+                body["ClientEphemeral"]!.GetValue<string>().ShouldBe("AQ==");
+                body["ClientProof"]!.GetValue<string>().ShouldBe("Ag==");
+                body["SRPSession"]!.GetValue<string>().ShouldBe("srp-session");
+                var frame = body["Payload"]!["pass-android-v4-challenge-0"]!.AsObject();
+                frame["type"]!.GetValue<string>().ShouldBe("me.proton.core.challenge.data.frame.ChallengeFrame.Device");
+                frame["deviceName"]!.GetValue<long>().ShouldBe(75831501258);
+                frame.ContainsKey("frame").ShouldBeFalse();
+                frame.ContainsKey("keydownUsername").ShouldBeFalse();
+            });
+
+        // Act
+        var auth = await Client.SubmitSrpProof("username", "srp-session", new Srp.Proofs([1], [2], [3]), rest, CancellationToken.None);
+
+        // Assert
+        auth.Scopes.ShouldBe(["full", "pass"]);
     }
 
     [Fact]
