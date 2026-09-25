@@ -1,5 +1,10 @@
 # Changelog
 
+## 35.4.0
+  - Common: requests now prefer HTTP/2 and fall back to HTTP/1.1
+  - ProtonPass: login now matches the Android app more closely, including its device challenge,
+    headers and cookies, to reduce CAPTCHA prompts
+
 ## 35.3.0
   - ProtonPass: improved login protocol implementation, including unlock and session recovery
   - ProtonPass: reject unsupported account two-password mode before attempting to load vault keys
