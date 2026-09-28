@@ -73,7 +73,7 @@ namespace PasswordManagerAccess.ProtonPass
             CancellationToken cancellationToken
         )
         {
-            var transport = new RestTransport();
+            var transport = new RestTransport(settings);
             try
             {
                 var profile = ClientProfile.For(settings.LoginMode);

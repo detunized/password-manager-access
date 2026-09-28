@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
@@ -224,7 +225,10 @@ namespace PasswordManagerAccess.Example.ProtonPass
             var config = Util.ReadConfig();
             var extraPassword = config.GetValueOrDefault("extra-password", "");
             var totpSecret = config.GetValueOrDefault("google-auth-totp-secret", "");
-            var settings = new Settings(Enum.Parse<LoginMode>(config.GetValueOrDefault("login-mode", nameof(LoginMode.Android)), ignoreCase: true));
+            var settings = new Settings
+            {
+                LoginMode = Enum.Parse<LoginMode>(config.GetValueOrDefault("login-mode", nameof(LoginMode.Android)), ignoreCase: true),
+            };
             var storage = new MultiUserPlainStorage(config["username"]);
 
             try

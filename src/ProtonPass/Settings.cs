@@ -3,6 +3,8 @@
 
 #nullable enable
 
+using PasswordManagerAccess.Common;
+
 namespace PasswordManagerAccess.ProtonPass;
 
 public enum LoginMode
@@ -14,5 +16,8 @@ public enum LoginMode
     Cli,
 }
 
-// A saved session is only resumed by the login mode that created it. Switching modes starts a new login.
-public record Settings(LoginMode LoginMode = LoginMode.Android);
+public record Settings : CommonSettings
+{
+    // A saved session is only resumed by the login mode that created it. Switching modes starts a new login.
+    public LoginMode LoginMode { get; init; } = LoginMode.Android;
+}
