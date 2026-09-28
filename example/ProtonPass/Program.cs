@@ -17,7 +17,7 @@ namespace PasswordManagerAccess.Example.ProtonPass
 {
     public static class Program
     {
-        private class AsyncTextUi(string extraPassword) : BaseUi, IAsyncUi
+        private class AsyncTextUi(string extraPassword, string totpSecret) : BaseUi, IAsyncUi
         {
             struct JsMessage
             {
@@ -124,9 +124,25 @@ namespace PasswordManagerAccess.Example.ProtonPass
                 return Task.FromResult(new IAsyncUi.PasscodeResult(GetAnswer($"Enter the extra password {PressEnterToCancel}")));
             }
 
-            public Task<IAsyncUi.PasscodeResult> ProvideGoogleAuthPasscode(int attempt, CancellationToken cancellationToken)
+            public async Task<IAsyncUi.PasscodeResult> ProvideGoogleAuthPasscode(int attempt, CancellationToken cancellationToken)
             {
-                return Task.FromResult(new IAsyncUi.PasscodeResult(GetAnswer($"Enter the Google Authenticator passcode {PressEnterToCancel}")));
+                // If we don't have a TOTP secret, ask the user to provide the code
+                if (string.IsNullOrEmpty(totpSecret))
+                    return new IAsyncUi.PasscodeResult(GetAnswer($"Enter the Google Authenticator passcode {PressEnterToCancel}"));
+
+                // Proton rejects a code that was already used, for example by a previous run within the same 30 seconds.
+                // Wait for the next code before retrying, otherwise we would send the same one again.
+                if (attempt > 0)
+                {
+                    var secondsLeft = 30 - DateTimeOffset.UtcNow.ToUnixTimeSeconds() % 30;
+                    Console.WriteLine($"Waiting {secondsLeft} seconds for the next TOTP code");
+                    await Task.Delay(TimeSpan.FromSeconds(secondsLeft), cancellationToken).ConfigureAwait(false);
+                }
+
+                // If we have a TOTP secret, auto-generate the code
+                var totp = Util.CalculateGoogleAuthTotp(totpSecret);
+                Console.WriteLine($"Auto-generated TOTP: {totp}");
+                return new IAsyncUi.PasscodeResult(totp);
             }
         }
 
@@ -207,6 +223,8 @@ namespace PasswordManagerAccess.Example.ProtonPass
         {
             var config = Util.ReadConfig();
             var extraPassword = config.GetValueOrDefault("extra-password", "");
+            var totpSecret = config.GetValueOrDefault("google-auth-totp-secret", "");
+            var settings = new Settings(Enum.Parse<LoginMode>(config.GetValueOrDefault("login-mode", nameof(LoginMode.Android)), ignoreCase: true));
             var storage = new MultiUserPlainStorage(config["username"]);
 
             try
@@ -219,7 +237,7 @@ namespace PasswordManagerAccess.Example.ProtonPass
                 if (Mode == DemoMode.AllVaultsSingleShot)
                 {
                     var allVaults = await Client
-                        .OpenAll(config["username"], config["password"], new AsyncTextUi(extraPassword), storage, cts.Token)
+                        .OpenAll(config["username"], config["password"], settings, new AsyncTextUi(extraPassword, totpSecret), storage, cts.Token)
                         .ConfigureAwait(false);
                     DumpVaults(allVaults);
 
@@ -231,7 +249,7 @@ namespace PasswordManagerAccess.Example.ProtonPass
                 try
                 {
                     session = await Client
-                        .LogIn(config["username"], config["password"], new AsyncTextUi(extraPassword), storage, cts.Token)
+                        .LogIn(config["username"], config["password"], settings, new AsyncTextUi(extraPassword, totpSecret), storage, cts.Token)
                         .ConfigureAwait(false);
 
                     // Any of the operations below could be done multiple times on same session. Remember to call Client.LogOut when done.

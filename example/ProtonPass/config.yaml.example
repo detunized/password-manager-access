@@ -3,3 +3,9 @@ password: password123
 
 # Optional. When it's not set, the UI will ask for the extra password if needed
 extra-password: extra-password123
+
+# Optional. Google Authenticator TOTP secret (base32 encoded). When it's not set, the UI will ask for the code if needed
+google-auth-totp-secret: JBSWY3DPEHPK3PXP
+
+# Optional. Either "android" (default) or "cli" to emulate the official Proton Pass CLI
+login-mode: android

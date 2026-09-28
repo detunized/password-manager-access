@@ -45,7 +45,15 @@ public class ClientTest : TestBase
             .ExpectCookie("Tag", "updated-tag");
 
         // Act
-        using var session = await Client.LogIn("username", "password", new Ui(), new MemoryStorage(), transport, CancellationToken.None);
+        using var session = await Client.LogIn(
+            "username",
+            "password",
+            ClientProfile.Android,
+            new Ui(),
+            new MemoryStorage(),
+            transport,
+            CancellationToken.None
+        );
         var vaults = await Client.ListAllVaults(session, CancellationToken.None);
 
         // Assert
@@ -122,7 +130,7 @@ public class ClientTest : TestBase
         });
 
         // Act
-        var act = () => Client.LogIn("username", "password", null!, new NullStorage(), transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, null!, new NullStorage(), transport, CancellationToken.None);
 
         // Assert
         await act.ShouldThrowAsync<InternalErrorException>();
@@ -134,6 +142,86 @@ public class ClientTest : TestBase
                 ("Accept", "application/vnd.protonmail.v1+json"),
             ]
         );
+    }
+
+    [Fact]
+    public async Task LogIn_sends_CLI_client_headers_in_muon_order()
+    {
+        // Arrange
+        var headers = new List<(string Name, string Value)>();
+        using var transport = new RestTransport(request =>
+        {
+            headers.AddRange(request.Headers.NonValidated.Select(x => (x.Key, x.Value.ToString())));
+            return Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                {
+                    Content = new StringContent("""{"Code":2028,"Error":"Login temporarily restricted"}"""),
+                }
+            );
+        });
+
+        // Act
+        var act = () => Client.LogIn("username", "password", ClientProfile.Cli, null!, new NullStorage(), transport, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<InternalErrorException>();
+        headers.ShouldBe(
+            [
+                ("X-Pm-Appversion", "cli-pass@2.4.1"),
+                ("X-Pm-Sdk-Versions", "muon@3.0.0"),
+                ("User-Agent", ClientProfile.MakeCliUserAgent()),
+                ("Accept-Language", "en-US,en;q=0.9"),
+                ("Priority", "u=4"),
+                ("X-Pm-Origin-Sdk", "pass-cli@2.4.1"),
+            ]
+        );
+    }
+
+    [Fact]
+    public void MakeCliUserAgent_describes_the_host_OS_like_the_CLI()
+    {
+        // Act
+        var userAgent = ClientProfile.MakeCliUserAgent();
+
+        // Assert
+        userAgent.ShouldMatch(@"^ProtonCli-pass/2\.4\.1 \((Windows \d+|Mac OS X \d+\.\d+\.\d+|Linux|Unknown)\)$");
+    }
+
+    [Fact]
+    public async Task LogIn_in_CLI_mode_sends_no_challenge_and_saves_the_mode()
+    {
+        // Arrange
+        var storage = new MemoryStorage();
+        var transport = new RestFlow()
+            .Post(GetFixture("sessions"))
+            .ExpectUrl("/auth/v4/sessions")
+            .ExpectContent(content => content.ShouldBe("{}"))
+            .Post(GetFixture("auth-info"))
+            .ExpectUrl("/auth/v4/info")
+            .Post(AuthResponse(["full", "pass"]))
+            .ExpectUrl("/auth/v4")
+            .ExpectContent(content => JsonNode.Parse(content)!.AsObject().ContainsKey("Payload").ShouldBeFalse());
+        Keys(transport, "access");
+
+        // Act
+        using var session = await Client.LogIn("username", "password", ClientProfile.Cli, new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        SavedSession(storage).Mode.ShouldBe(LoginMode.Cli);
+    }
+
+    [Fact]
+    public async Task LogIn_resumes_a_session_saved_by_the_same_mode()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"], mode: LoginMode.Cli);
+        var transport = Keys(new RestFlow(), "access");
+
+        // Act
+        using var session = await Client.LogIn("username", "password", ClientProfile.Cli, new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        SavedSession(storage).AccessToken.ShouldBe("access");
     }
 
     [Fact]
@@ -154,7 +242,7 @@ public class ClientTest : TestBase
         rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token-Type", "captcha");
 
         // Act
-        await Client.GetBasicSessionAndUpdate(new NullStorage(), rest, CancellationToken.None);
+        await Client.GetBasicSessionAndUpdate(ClientProfile.Android, new NullStorage(), rest, CancellationToken.None);
 
         // Assert
         rest.DefaultHeaders["Authorization"].ShouldBe("Bearer gx6unefgftd3dem4uaf2ajimi4l4cgjq");
@@ -177,7 +265,7 @@ public class ClientTest : TestBase
             });
 
         // Act
-        var session = await Client.RequestNewAuthSession(rest, CancellationToken.None);
+        var session = await Client.RequestNewAuthSession(ClientProfile.Android, rest, CancellationToken.None);
 
         // Assert
         session.Code.ShouldBe(1000);
@@ -208,7 +296,14 @@ public class ClientTest : TestBase
             });
 
         // Act
-        var auth = await Client.SubmitSrpProof("username", "srp-session", new Srp.Proofs([1], [2], [3]), rest, CancellationToken.None);
+        var auth = await Client.SubmitSrpProof(
+            "username",
+            "srp-session",
+            new Srp.Proofs([1], [2], [3]),
+            ClientProfile.Android,
+            rest,
+            CancellationToken.None
+        );
 
         // Assert
         auth.Scopes.ShouldBe(["full", "pass"]);
@@ -221,7 +316,7 @@ public class ClientTest : TestBase
         var rest = new RestFlow { UseSystemJson = true }.Post("""{"Code": 1001, "Error": "Invalid credentials"}""", HttpStatusCode.BadRequest);
 
         // Act later
-        var act = () => Client.RequestNewAuthSession(rest, CancellationToken.None);
+        var act = () => Client.RequestNewAuthSession(ClientProfile.Android, rest, CancellationToken.None);
 
         // Act/Assert
         var ex = await act.ShouldThrowAsync<InternalErrorException>();
@@ -293,10 +388,18 @@ public class ClientTest : TestBase
         transport.Get("""{"Code":1000,"Shares":[]}""").ExpectUrl("/pass/v1/share").ExpectHeader("Authorization", $"Bearer {expectedToken}");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
         var vaults = await Client.ListAllVaults(session, CancellationToken.None);
-        var saved = await Client.LoadSession(storage, CancellationToken.None);
-        using var resumed = await Client.LogIn("username", "password", ui, storage, Keys(new RestFlow(), expectedToken), CancellationToken.None);
+        var saved = await Client.LoadSession(LoginMode.Android, storage, CancellationToken.None);
+        using var resumed = await Client.LogIn(
+            "username",
+            "password",
+            ClientProfile.Android,
+            ui,
+            storage,
+            Keys(new RestFlow(), expectedToken),
+            CancellationToken.None
+        );
 
         // Assert
         vaults.ShouldBeEmpty();
@@ -320,7 +423,7 @@ public class ClientTest : TestBase
         var transport = new RestFlow().Post(GetFixture("sessions")).Post(GetFixture("auth-info")).Post(auth.ToJsonString());
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<UnsupportedFeatureException>();
@@ -351,8 +454,8 @@ public class ClientTest : TestBase
         }
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
-        var saved = await Client.LoadSession(storage, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
+        var saved = await Client.LoadSession(LoginMode.Android, storage, CancellationToken.None);
 
         // Assert
         ui.TotpAttempts.ShouldBe([0]);
@@ -376,7 +479,7 @@ public class ClientTest : TestBase
             transport.Post("""{"Code":1000,"Scopes":null}""").ExpectUrl("/auth/v4/2fa");
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), new MemoryStorage(), transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, new Ui(), new MemoryStorage(), transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -396,8 +499,8 @@ public class ClientTest : TestBase
         Keys(transport, "access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
-        var saved = await Client.LoadSession(storage, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+        var saved = await Client.LoadSession(LoginMode.Android, storage, CancellationToken.None);
 
         // Assert
         saved.ShouldNotBeNull();
@@ -409,30 +512,27 @@ public class ClientTest : TestBase
     {
         // Arrange
         var storage = StoredSession(["full", "pass"]);
-        storage.Values.Remove("scopes");
-        var transport = new RestFlow().Post(AuthResponse(["full", "pass"], includeScopes: false)).ExpectUrl("/auth/v4/refresh");
+        var transport = new RestFlow()
+            .Get(ExpiredToken, HttpStatusCode.Unauthorized)
+            .ExpectUrl("/core/v4/keys/salts")
+            .Post(AuthResponse(["full", "pass"], includeScopes: false))
+            .ExpectUrl("/auth/v4/refresh");
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
         error.Message.ShouldContain("Auth refresh response did not include scopes");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LogIn_uses_rotated_tokens_when_refresh_requires_extra_password(bool missingScopes)
+    [Fact]
+    public async Task LogIn_uses_rotated_tokens_when_refresh_requires_extra_password()
     {
         // Arrange
         var storage = StoredSession(["full", "pass"]);
         var ui = new Ui();
-        var transport = new RestFlow();
-        if (missingScopes)
-            storage.Values.Remove("scopes");
-        else
-            transport.Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/core/v4/keys/salts");
+        var transport = new RestFlow().Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/core/v4/keys/salts");
         Refresh(transport, ["full"]);
         Keys(transport, "new-access");
         ExtraPassword(transport).ExpectHeader("Authorization", "Bearer new-access");
@@ -444,8 +544,8 @@ public class ClientTest : TestBase
         Keys(transport, "final-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
-        var saved = await Client.LoadSession(storage, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
+        var saved = await Client.LoadSession(LoginMode.Android, storage, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe([0]);
@@ -456,19 +556,13 @@ public class ClientTest : TestBase
         saved.Scopes.ShouldBe(["full", "pass"]);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LogIn_uses_current_tokens_after_reauthentication(bool missingScopes)
+    [Fact]
+    public async Task LogIn_uses_current_tokens_after_reauthentication()
     {
         // Arrange
         var storage = StoredSession(["full", "pass"], "old-");
         var ui = new Ui();
-        var transport = new RestFlow();
-        if (missingScopes)
-            storage.Values.Remove("scopes");
-        else
-            transport.Get(ExpiredToken, HttpStatusCode.Unauthorized);
+        var transport = new RestFlow().Get(ExpiredToken, HttpStatusCode.Unauthorized);
         transport.Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/auth/v4/refresh").ExpectContent("\"RefreshToken\":\"old-refresh\"");
         FullLogin(transport, ["full"]);
 
@@ -478,7 +572,7 @@ public class ClientTest : TestBase
         Keys(transport, "new-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe([0]);
@@ -494,12 +588,12 @@ public class ClientTest : TestBase
         Keys(transport, "old-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
-        storage.Values["session-id"].ShouldBe("old-session");
-        storage.Values["access-token"].ShouldBe("old-access");
-        storage.Values["refresh-token"].ShouldBe("old-refresh");
+        SavedSession(storage).Id.ShouldBe("old-session");
+        SavedSession(storage).AccessToken.ShouldBe("old-access");
+        SavedSession(storage).RefreshToken.ShouldBe("old-refresh");
     }
 
     [Fact]
@@ -515,12 +609,12 @@ public class ClientTest : TestBase
             .ExpectUrl("/core/v4/users/unlock");
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
         error.Message.ShouldContain("Unexpected server proof");
-        storage.Values["access-token"].ShouldBe("access");
+        SavedSession(storage).AccessToken.ShouldBe("access");
     }
 
     [Fact]
@@ -538,11 +632,11 @@ public class ClientTest : TestBase
         Keys(transport, "new-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
-        storage.Values["access-token"].ShouldBe("new-access");
-        storage.Values["refresh-token"].ShouldBe("new-refresh");
+        SavedSession(storage).AccessToken.ShouldBe("new-access");
+        SavedSession(storage).RefreshToken.ShouldBe("new-refresh");
     }
 
     [Theory]
@@ -552,11 +646,15 @@ public class ClientTest : TestBase
     {
         // Arrange
         const string missingPass = """{"Code":9108,"Error":"Missing pass scope","Details":{"MissingScopes":["pass"]}}""";
-        var storage = StoredSession(duringRefresh ? [] : ["full", "pass"]);
+        var storage = StoredSession(["full", "pass"]);
         var ui = new Ui();
         var transport = new RestFlow();
         if (duringRefresh)
-            transport.Post(missingPass, HttpStatusCode.Forbidden).ExpectUrl("/auth/v4/refresh");
+            transport
+                .Get(ExpiredToken, HttpStatusCode.Unauthorized)
+                .ExpectUrl("/core/v4/keys/salts")
+                .Post(missingPass, HttpStatusCode.Forbidden)
+                .ExpectUrl("/auth/v4/refresh");
         else
             transport.Get(missingPass, HttpStatusCode.Forbidden).ExpectUrl("/core/v4/keys/salts");
         ExtraPassword(transport);
@@ -564,7 +662,7 @@ public class ClientTest : TestBase
         Keys(transport, "new-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe([0]);
@@ -582,7 +680,7 @@ public class ClientTest : TestBase
         Keys(transport, "new-access");
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -605,13 +703,13 @@ public class ClientTest : TestBase
         Keys(transport, "final-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe([0, 0]);
-        storage.Values["access-token"].ShouldBe("final-access");
-        storage.Values["refresh-token"].ShouldBe("final-refresh");
-        storage.Values["scopes"].ShouldBe("full pass");
+        SavedSession(storage).AccessToken.ShouldBe("final-access");
+        SavedSession(storage).RefreshToken.ShouldBe("final-refresh");
+        SavedSession(storage).Scopes.ShouldBe(["full", "pass"]);
     }
 
     [Fact]
@@ -624,7 +722,7 @@ public class ClientTest : TestBase
         transport.Get(GetFixture("extra-auth-info")).ExpectUrl("/pass/v1/user/srp/info");
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         await act.ShouldThrowAsync<CanceledMultiFactorException>();
@@ -632,59 +730,74 @@ public class ClientTest : TestBase
     }
 
     [Theory]
-    [InlineData("session-id", null)]
-    [InlineData("session-id", "")]
-    [InlineData("access-token", null)]
-    [InlineData("access-token", "")]
-    [InlineData("refresh-token", null)]
-    [InlineData("refresh-token", "")]
-    public async Task LogIn_starts_over_when_stored_tokens_are_missing(string key, string? stored)
-    {
-        // Arrange
-        var storage = StoredSession(["full", "pass"]);
-        if (stored == null)
-            storage.Values.Remove(key);
-        else
-            storage.Values[key] = stored;
-        var transport = FullLogin(new RestFlow(), ["full", "pass"]);
-        Keys(transport, "access");
-
-        // Act
-        using var session = await Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
-        var saved = await Client.LoadSession(storage, CancellationToken.None);
-
-        // Assert
-        saved.ShouldNotBeNull();
-        saved.AccessToken.ShouldBe("access");
-        saved.Scopes.ShouldBe(["full", "pass"]);
-    }
-
-    [Theory]
     [InlineData(null)]
     [InlineData("")]
-    public async Task LogIn_refreshes_saved_tokens_when_scopes_are_missing(string? scopes)
+    [InlineData("not json")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("""{"mode":"Android","id":"session","accessToken":"access","refreshToken":"refresh"}""")]
+    [InlineData("""{"mode":"Android","id":"","accessToken":"access","refreshToken":"refresh","scopes":["full","pass"]}""")]
+    [InlineData("""{"mode":"Android","id":"session","accessToken":null,"refreshToken":"refresh","scopes":["full","pass"]}""")]
+    [InlineData("""{"mode":"Android","id":"session","accessToken":"access","refreshToken":"refresh","scopes":null}""")]
+    [InlineData("""{"mode":"Android","id":"session","accessToken":"access","refreshToken":"refresh","scopes":[]}""")]
+    [InlineData("""{"mode":"Desktop","id":"session","accessToken":"access","refreshToken":"refresh","scopes":["full","pass"]}""")]
+    [InlineData("""{"mode":"Cli","id":"session","accessToken":"access","refreshToken":"refresh","scopes":["full","pass"]}""")]
+    public async Task LogIn_starts_over_when_the_saved_session_is_unusable(string? stored)
     {
         // Arrange
-        var storage = StoredSession(["full", "pass"]);
-        if (scopes == null)
-            storage.Values.Remove("scopes");
-        else
-            storage.Values["scopes"] = scopes;
-        var ui = new Ui();
-        var transport = Refresh(new RestFlow(), ["full", "pass"]);
+        var storage = new MemoryStorage();
+        if (stored != null)
+            storage.Values[Client.SessionStorageKey] = stored;
+        var transport = FullLogin(new RestFlow(), ["full", "pass"], prefix: "new-");
         Keys(transport, "new-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
-        using var resumed = await Client.LogIn("username", "password", ui, storage, Keys(new RestFlow(), "new-access"), CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
-        ui.ExtraPasswordAttempts.ShouldBeEmpty();
-        ui.TotpAttempts.ShouldBeEmpty();
-        storage.Values["session-id"].ShouldBe("new-session");
-        storage.Values["access-token"].ShouldBe("new-access");
-        storage.Values["refresh-token"].ShouldBe("new-refresh");
-        storage.Values["scopes"].ShouldBe("full pass");
+        var saved = SavedSession(storage);
+        saved.Mode.ShouldBe(LoginMode.Android);
+        saved.AccessToken.ShouldBe("new-access");
+        saved.Scopes.ShouldBe(["full", "pass"]);
+    }
+
+    [Fact]
+    public async Task StoreSession_saves_one_JSON_object_that_LoadSession_reads_back()
+    {
+        // Arrange
+        var storage = new MemoryStorage();
+        var session = new Model.AuthSession
+        {
+            Mode = LoginMode.Cli,
+            Id = "session",
+            AccessToken = "access",
+            RefreshToken = "refresh",
+            Scopes = ["full", "pass"],
+        };
+
+        // Act
+        await Client.StoreSession(session, storage, CancellationToken.None);
+        var loaded = await Client.LoadSession(LoginMode.Cli, storage, CancellationToken.None);
+
+        // Assert
+        storage.Values.Keys.ShouldBe([Client.SessionStorageKey]);
+        storage
+            .Values[Client.SessionStorageKey]
+            .ShouldBe("""{"mode":"Cli","id":"session","accessToken":"access","refreshToken":"refresh","scopes":["full","pass"]}""");
+        loaded.ShouldBeEquivalentTo(session);
+    }
+
+    [Fact]
+    public async Task StoreSession_erases_the_saved_session()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"]);
+
+        // Act
+        await Client.StoreSession(null, storage, CancellationToken.None);
+
+        // Assert
+        storage.Values.ShouldBeEmpty();
     }
 
     [Theory]
@@ -706,12 +819,12 @@ public class ClientTest : TestBase
         }
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe(refreshGrantsPass ? [] : [0]);
-        storage.Values["access-token"].ShouldBe(refreshGrantsPass ? "new-access" : "final-access");
-        storage.Values["scopes"].ShouldBe("full pass");
+        SavedSession(storage).AccessToken.ShouldBe(refreshGrantsPass ? "new-access" : "final-access");
+        SavedSession(storage).Scopes.ShouldBe(["full", "pass"]);
     }
 
     [Theory]
@@ -720,11 +833,15 @@ public class ClientTest : TestBase
     public async Task LogIn_unlocks_the_existing_session_during_recovery(bool duringRefresh)
     {
         // Arrange
-        var storage = StoredSession(duringRefresh ? [] : ["full"]);
+        var storage = StoredSession(duringRefresh ? ["full", "pass"] : ["full"]);
         var ui = new Ui();
         var transport = new RestFlow();
         if (duringRefresh)
-            transport.Post(LockedSession, HttpStatusCode.Forbidden).ExpectUrl("/auth/v4/refresh");
+            transport
+                .Get(ExpiredToken, HttpStatusCode.Unauthorized)
+                .ExpectUrl("/core/v4/keys/salts")
+                .Post(LockedSession, HttpStatusCode.Forbidden)
+                .ExpectUrl("/auth/v4/refresh");
         else
             Keys(transport, "access").Get(LockedSession, HttpStatusCode.Forbidden).ExpectUrl("/pass/v1/user/srp/info");
 
@@ -739,13 +856,13 @@ public class ClientTest : TestBase
         Keys(transport, "new-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe(duringRefresh ? [] : [0]);
-        storage.Values["session-id"].ShouldBe("new-session");
-        storage.Values["access-token"].ShouldBe("new-access");
-        storage.Values["refresh-token"].ShouldBe("new-refresh");
+        SavedSession(storage).Id.ShouldBe("new-session");
+        SavedSession(storage).AccessToken.ShouldBe("new-access");
+        SavedSession(storage).RefreshToken.ShouldBe("new-refresh");
     }
 
     [Fact]
@@ -769,12 +886,12 @@ public class ClientTest : TestBase
         Keys(transport, "final-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         ui.ExtraPasswordAttempts.ShouldBe([0, 0]);
-        storage.Values["access-token"].ShouldBe("final-access");
-        storage.Values["scopes"].ShouldBe("full pass");
+        SavedSession(storage).AccessToken.ShouldBe("final-access");
+        SavedSession(storage).Scopes.ShouldBe(["full", "pass"]);
     }
 
     [Fact]
@@ -792,11 +909,11 @@ public class ClientTest : TestBase
         Keys(transport, "fresh-access");
 
         // Act
-        using var session = await Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
-        storage.Values["access-token"].ShouldBe("fresh-access");
-        storage.Values["refresh-token"].ShouldBe("fresh-refresh");
+        SavedSession(storage).AccessToken.ShouldBe("fresh-access");
+        SavedSession(storage).RefreshToken.ShouldBe("fresh-refresh");
     }
 
     [Fact]
@@ -814,7 +931,7 @@ public class ClientTest : TestBase
         transport.Post(ExpiredToken, HttpStatusCode.Unauthorized).ExpectContent("\"RefreshToken\":\"second-refresh\"");
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -837,7 +954,7 @@ public class ClientTest : TestBase
         transport.Get(ExpiredToken, HttpStatusCode.Unauthorized);
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -855,7 +972,7 @@ public class ClientTest : TestBase
         AccountUnlock(transport, "access").Get(LockedSession, HttpStatusCode.Forbidden);
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -875,7 +992,7 @@ public class ClientTest : TestBase
         Refresh(transport, ["full", "pass"]).Get(missingPass, HttpStatusCode.Forbidden);
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -909,13 +1026,13 @@ public class ClientTest : TestBase
         }
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         if (succeeds)
         {
             using var session = await act();
-            storage.Values["scopes"].ShouldBe("full pass");
+            SavedSession(storage).Scopes.ShouldBe(["full", "pass"]);
         }
         else
         {
@@ -939,7 +1056,7 @@ public class ClientTest : TestBase
             .ExpectHeader("Authorization", "Bearer access");
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -960,7 +1077,7 @@ public class ClientTest : TestBase
             .ExpectUrl("/auth/v4/info");
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -978,7 +1095,7 @@ public class ClientTest : TestBase
         var transport = Keys(new RestFlow(), "access").Get(missingPass, HttpStatusCode.Forbidden).ExpectUrl("/pass/v1/user/srp/info");
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<InternalErrorException>();
@@ -1006,7 +1123,7 @@ public class ClientTest : TestBase
                 transport.Post(failure).ExpectUrl("/auth/v4/sessions");
                 break;
             case "refresh":
-                storage.Values.Remove("scopes");
+                transport.Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/core/v4/keys/salts");
                 transport.Post(failure).ExpectUrl("/auth/v4/refresh");
                 break;
             case "unlock":
@@ -1020,13 +1137,13 @@ public class ClientTest : TestBase
         }
 
         // Act
-        var act = () => Client.LogIn("username", "password", ui, storage, transport, CancellationToken.None);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, ui, storage, transport, CancellationToken.None);
 
         // Assert
         var error = await act.ShouldThrowAsync<NetworkErrorException>();
         error.InnerException.ShouldBeSameAs(failure);
         if (operation != "authenticate")
-            storage.Values["refresh-token"].ShouldBe("refresh");
+            SavedSession(storage).RefreshToken.ShouldBe("refresh");
     }
 
     [Fact]
@@ -1037,7 +1154,8 @@ public class ClientTest : TestBase
         cancellation.Cancel();
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), new MemoryStorage(), new RestFlow(), cancellation.Token);
+        var act = () =>
+            Client.LogIn("username", "password", ClientProfile.Android, new Ui(), new MemoryStorage(), new RestFlow(), cancellation.Token);
 
         // Assert
         await act.ShouldThrowAsync<OperationCanceledException>();
@@ -1053,12 +1171,12 @@ public class ClientTest : TestBase
         ExtraPassword(transport).ExpectContent(_ => cancellation.Cancel());
 
         // Act
-        var act = () => Client.LogIn("username", "password", new Ui(), storage, transport, cancellation.Token);
+        var act = () => Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, cancellation.Token);
 
         // Assert
         await act.ShouldThrowAsync<OperationCanceledException>();
-        storage.Values["refresh-token"].ShouldBe("refresh");
-        storage.Values["scopes"].ShouldBe("full");
+        SavedSession(storage).RefreshToken.ShouldBe("refresh");
+        SavedSession(storage).Scopes.ShouldBe(["full"]);
     }
 
     //
@@ -1161,16 +1279,25 @@ public class ClientTest : TestBase
             .ExpectUrl("/core/v4/users")
             .ExpectHeader("Authorization", $"Bearer {accessToken}");
 
-    internal static MemoryStorage StoredSession(string[] scopes, string prefix = "") =>
+    internal static MemoryStorage StoredSession(string[] scopes, string prefix = "", LoginMode mode = LoginMode.Android) =>
         new(
             new Dictionary<string, string>
             {
-                ["session-id"] = prefix + "session",
-                ["access-token"] = prefix + "access",
-                ["refresh-token"] = prefix + "refresh",
-                ["scopes"] = string.Join(" ", scopes),
+                [Client.SessionStorageKey] = JsonSerializer.Serialize(
+                    new Model.AuthSession
+                    {
+                        Mode = mode,
+                        Id = prefix + "session",
+                        AccessToken = prefix + "access",
+                        RefreshToken = prefix + "refresh",
+                        Scopes = scopes,
+                    }
+                ),
             }
         );
+
+    internal static Model.AuthSession SavedSession(MemoryStorage storage) =>
+        JsonSerializer.Deserialize<Model.AuthSession>(storage.Values[Client.SessionStorageKey])!;
 
     internal static string AuthResponse(string[] scopes, string prefix = "", int mfa = 0, bool includeScopes = true)
     {

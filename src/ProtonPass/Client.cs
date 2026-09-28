@@ -24,15 +24,24 @@ namespace PasswordManagerAccess.ProtonPass
         // Single shot
         //
 
-        public static async Task<Vault[]> OpenAll(
+        public static Task<Vault[]> OpenAll(
             string username,
             string password,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             CancellationToken cancellationToken
+        ) => OpenAll(username, password, DefaultSettings, ui, storage, cancellationToken);
+
+        public static async Task<Vault[]> OpenAll(
+            string username,
+            string password,
+            Settings settings,
+            IAsyncUi ui,
+            IAsyncSecureStorage storage,
+            CancellationToken cancellationToken
         )
         {
-            var session = await LogIn(username, password, ui, storage, cancellationToken).ConfigureAwait(false);
+            var session = await LogIn(username, password, settings, ui, storage, cancellationToken).ConfigureAwait(false);
             try
             {
                 return await DownloadAllVaults(session, cancellationToken).ConfigureAwait(false);
@@ -47,9 +56,18 @@ namespace PasswordManagerAccess.ProtonPass
         // LogIn, Download, LogOut sequence
         //
 
+        public static Task<Session> LogIn(
+            string username,
+            string password,
+            IAsyncUi ui,
+            IAsyncSecureStorage storage,
+            CancellationToken cancellationToken
+        ) => LogIn(username, password, DefaultSettings, ui, storage, cancellationToken);
+
         public static async Task<Session> LogIn(
             string username,
             string password,
+            Settings settings,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             CancellationToken cancellationToken
@@ -58,7 +76,8 @@ namespace PasswordManagerAccess.ProtonPass
             var transport = new RestTransport();
             try
             {
-                return await LogIn(username, password, ui, storage, transport, cancellationToken).ConfigureAwait(false);
+                var profile = ClientProfile.For(settings.LoginMode);
+                return await LogIn(username, password, profile, ui, storage, transport, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception)
             {
@@ -167,7 +186,7 @@ namespace PasswordManagerAccess.ProtonPass
 
         // Alternative flows through the state machine (the numbered items are not consecutive steps):
         // 1. New session: Authenticate -> LoadKeys -> done.
-        // 2. Saved session: LoadKeys -> done; if scopes are unknown, Refresh -> LoadKeys -> done.
+        // 2. Saved session: LoadKeys -> done.
         // 3. Missing pass scope: (LoadKeys or Refresh) -> UnlockPass -> Refresh -> LoadKeys.
         // 4. Expired access token: (LoadKeys, UnlockPass, or UnlockAccount) -> Refresh -> LoadKeys.
         // 5. Missing locked scope: (LoadKeys, Refresh, or UnlockPass) -> UnlockAccount -> retry.
@@ -185,17 +204,10 @@ namespace PasswordManagerAccess.ProtonPass
             LoadKeys, // Fetch salts and the primary key, then check Pass access before finishing.
         }
 
-        internal record AuthSession
-        {
-            public required string Id { get; init; }
-            public required string AccessToken { get; init; }
-            public required string RefreshToken { get; init; }
-            public required string[] Scopes { get; init; }
-        }
-
         internal static async Task<Session> LogIn(
             string username,
             string password,
+            ClientProfile profile,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             IRestTransport transport,
@@ -203,29 +215,15 @@ namespace PasswordManagerAccess.ProtonPass
         )
         {
             // This is our "seed" rest client. Later the default headers are updated, possibly multiple times.
-            var rest = new RestClient(
-                transport,
-                BaseUrl,
-                defaultHeaders: new Dictionary<string, string>
-                {
-                    // Same order as the Android client
-                    ["X-Pm-Appversion"] = AppVersion,
-                    ["X-Pm-Locale"] = "en",
-                    ["User-Agent"] = UserAgent,
-                    ["Accept"] = "application/vnd.protonmail.v1+json",
-                },
-                useSystemJson: true
-            );
+            var rest = new RestClient(transport, BaseUrl, defaultHeaders: profile.DefaultHeaders, useSystemJson: true);
 
             var step = LoginStep.Authenticate;
 
-            var authSession = await LoadSession(storage, cancellationToken).ConfigureAwait(false);
+            var authSession = await LoadSession(profile.Mode, storage, cancellationToken).ConfigureAwait(false);
             if (authSession != null)
             {
                 SetAuthHeaders(authSession.Id, authSession.AccessToken, rest);
-
-                // Older saved sessions have no scopes. Refresh them to find out whether an extra password is needed.
-                step = authSession.Scopes is [] ? LoginStep.Refresh : LoginStep.LoadKeys;
+                step = LoginStep.LoadKeys;
             }
 
             // Each recovery runs once per session; full logins are capped separately.
@@ -251,8 +249,9 @@ namespace PasswordManagerAccess.ProtonPass
                             fullLoginAttempts++;
 
                             // Obtain account credentials through the password handshake and any required 2FA.
-                            await GetBasicSessionAndUpdate(storage, rest, cancellationToken).ConfigureAwait(false);
-                            authSession = await LoginAndUpdate(username, password, ui, storage, rest, cancellationToken).ConfigureAwait(false);
+                            await GetBasicSessionAndUpdate(profile, storage, rest, cancellationToken).ConfigureAwait(false);
+                            authSession = await LoginAndUpdate(username, password, profile, ui, storage, rest, cancellationToken)
+                                .ConfigureAwait(false);
                             hadTokenExpired = false;
                             unlockedAccount = false;
                             unlockedPass = false;
@@ -351,7 +350,12 @@ namespace PasswordManagerAccess.ProtonPass
         }
 
         // Side effects: modifies the storage, updates the headers on the rest client
-        internal static async Task GetBasicSessionAndUpdate(IAsyncSecureStorage storage, RestClient rest, CancellationToken cancellationToken)
+        internal static async Task GetBasicSessionAndUpdate(
+            ClientProfile profile,
+            IAsyncSecureStorage storage,
+            RestClient rest,
+            CancellationToken cancellationToken
+        )
         {
             // Recovery may leave expired credentials or a verification token on the previous session.
             rest.RemoveHeader("Authorization");
@@ -360,7 +364,7 @@ namespace PasswordManagerAccess.ProtonPass
             rest.RemoveHeader("X-Pm-Human-Verification-Token-Type");
 
             // To request this session we don't need any authentication. This session is only good for requesting the auth info.
-            var session = await RequestNewAuthSession(rest, cancellationToken).ConfigureAwait(false);
+            var session = await RequestNewAuthSession(profile, rest, cancellationToken).ConfigureAwait(false);
 
             // Basic session tokens are only good for requesting auth info. Save the session after login instead.
             await StoreSession(null, storage, cancellationToken).ConfigureAwait(false);
@@ -390,9 +394,10 @@ namespace PasswordManagerAccess.ProtonPass
 
         // This function is full of side effects. It modifies the REST client, the storage and the UI.
         // The REST is expected to be configured with a basic session at this point.
-        internal static async Task<AuthSession> LoginAndUpdate(
+        internal static async Task<Model.AuthSession> LoginAndUpdate(
             string username,
             string password,
+            ClientProfile profile,
             IAsyncUi ui,
             IAsyncSecureStorage storage,
             RestClient rest,
@@ -408,7 +413,7 @@ namespace PasswordManagerAccess.ProtonPass
                 try
                 {
                     // 2. Submit the SRP proof to the server. At this point we could get the CAPTCHA challenge.
-                    var auth = await SubmitSrpProof(username, authInfo.SrpSession, proof, rest, cancellationToken).ConfigureAwait(false);
+                    var auth = await SubmitSrpProof(username, authInfo.SrpSession, proof, profile, rest, cancellationToken).ConfigureAwait(false);
 
                     if (auth.PasswordMode == PasswordModeTwoPassword)
                         throw new UnsupportedFeatureException("Proton account two-password mode is not supported yet");
@@ -422,8 +427,9 @@ namespace PasswordManagerAccess.ProtonPass
                             ? await DoMultiFactorAuth(auth.Mfa, ui, rest, cancellationToken).ConfigureAwait(false)
                             : auth.Scopes ?? throw new InternalErrorException("Account login response did not include scopes");
 
-                    var session = new AuthSession
+                    var session = new Model.AuthSession
                     {
+                        Mode = profile.Mode,
                         Id = auth.SessionId,
                         AccessToken = auth.AccessToken,
                         RefreshToken = auth.RefreshToken,
@@ -585,8 +591,8 @@ namespace PasswordManagerAccess.ProtonPass
             throw new BadMultiFactorException("Too many failed attempts to provide the extra password");
         }
 
-        internal static async Task<AuthSession?> TryRefreshAuthSessionAndUpdate(
-            AuthSession authSession,
+        internal static async Task<Model.AuthSession?> TryRefreshAuthSessionAndUpdate(
+            Model.AuthSession authSession,
             IAsyncSecureStorage storage,
             RestClient rest,
             CancellationToken cancellationToken
@@ -595,7 +601,7 @@ namespace PasswordManagerAccess.ProtonPass
             try
             {
                 var session = await RefreshAuthSession(authSession.Id, authSession.RefreshToken, rest, cancellationToken).ConfigureAwait(false);
-                var updatedSession = new AuthSession
+                var updatedSession = authSession with
                 {
                     Id = session.Id,
                     AccessToken = session.AccessToken,
@@ -616,7 +622,7 @@ namespace PasswordManagerAccess.ProtonPass
         }
 
         internal static async Task UpdateSession(
-            AuthSession session,
+            Model.AuthSession session,
             IAsyncSecureStorage storage,
             RestClient rest,
             CancellationToken cancellationToken
@@ -649,44 +655,45 @@ namespace PasswordManagerAccess.ProtonPass
             }
         }
 
-        internal static async Task<AuthSession?> LoadSession(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+        // Anything that can't be read or belongs to another login mode means there's no saved session.
+        // The next successful login overwrites it.
+        internal static async Task<Model.AuthSession?> LoadSession(LoginMode mode, IAsyncSecureStorage storage, CancellationToken cancellationToken)
         {
-            // TODO: Convert this to a single JSON object
-            var sessionId = await storage.LoadString("session-id", cancellationToken).ConfigureAwait(false);
-            var accessToken = await storage.LoadString("access-token", cancellationToken).ConfigureAwait(false);
-            var refreshToken = await storage.LoadString("refresh-token", cancellationToken).ConfigureAwait(false);
-            var scopes = await storage.LoadString("scopes", cancellationToken).ConfigureAwait(false);
-
-            if (sessionId.IsNullOrEmpty() || accessToken.IsNullOrEmpty() || refreshToken.IsNullOrEmpty())
+            var json = await storage.LoadString(SessionStorageKey, cancellationToken).ConfigureAwait(false);
+            if (json.IsNullOrEmpty())
                 return null;
 
-            return new AuthSession
+            Model.AuthSession? session;
+            try
             {
-                Id = sessionId,
-                AccessToken = accessToken,
-                RefreshToken = refreshToken,
+                session = JsonSerializer.Deserialize<Model.AuthSession>(json);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
 
-                // Older stored sessions have no scopes; refresh them to discover the current scopes.
-                Scopes = scopes?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [],
-            };
+            // Required properties can still be null or empty in JSON
+            if (session is not { Id.Length: > 0, AccessToken.Length: > 0, RefreshToken.Length: > 0, Scopes.Length: > 0 })
+                return null;
+
+            // A session can only be resumed by the client that created it
+            if (session.Mode != mode)
+                return null;
+
+            return session;
         }
 
-        internal static async Task StoreSession(AuthSession? session, IAsyncSecureStorage storage, CancellationToken cancellationToken)
-        {
-            await storage.StoreString("session-id", session?.Id, cancellationToken).ConfigureAwait(false);
-            await storage.StoreString("access-token", session?.AccessToken, cancellationToken).ConfigureAwait(false);
-            await storage.StoreString("refresh-token", session?.RefreshToken, cancellationToken).ConfigureAwait(false);
-            await storage.StoreString("scopes", session == null ? null : string.Join(" ", session.Scopes), cancellationToken).ConfigureAwait(false);
-        }
+        internal static Task StoreSession(Model.AuthSession? session, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
+            storage.StoreString(SessionStorageKey, session == null ? null : JsonSerializer.Serialize(session), cancellationToken);
 
-        internal static async Task<Model.Session> RequestNewAuthSession(RestClient rest, CancellationToken cancellationToken)
+        internal static async Task<Model.Session> RequestNewAuthSession(ClientProfile profile, RestClient rest, CancellationToken cancellationToken)
         {
-            var response = await rest.PostJsonAsync<Model.Session>(
-                    "auth/v4/sessions",
-                    new Dictionary<string, object> { ["Payload"] = Challenge.CreatePayload(forLogin: false) },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            var parameters = new Dictionary<string, object>();
+            if (profile.SendsChallenge)
+                parameters["Payload"] = Challenge.CreatePayload(forLogin: false);
+
+            var response = await rest.PostJsonAsync<Model.Session>("auth/v4/sessions", parameters, cancellationToken).ConfigureAwait(false);
 
             UpdateCookies(response, rest);
 
@@ -762,23 +769,22 @@ namespace PasswordManagerAccess.ProtonPass
             string username,
             string srpSession,
             Srp.Proofs proof,
+            ClientProfile profile,
             RestClient rest,
             CancellationToken cancellationToken
         )
         {
-            var response = await rest.PostJsonAsync<Model.Auth>(
-                    "auth/v4",
-                    new Dictionary<string, object>
-                    {
-                        ["Username"] = username,
-                        ["ClientEphemeral"] = proof.ClientEphemeral.ToBase64(),
-                        ["ClientProof"] = proof.ClientProof.ToBase64(),
-                        ["SRPSession"] = srpSession,
-                        ["Payload"] = Challenge.CreatePayload(forLogin: true),
-                    },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            var parameters = new Dictionary<string, object>
+            {
+                ["Username"] = username,
+                ["ClientEphemeral"] = proof.ClientEphemeral.ToBase64(),
+                ["ClientProof"] = proof.ClientProof.ToBase64(),
+                ["SRPSession"] = srpSession,
+            };
+            if (profile.SendsChallenge)
+                parameters["Payload"] = Challenge.CreatePayload(forLogin: true);
+
+            var response = await rest.PostJsonAsync<Model.Auth>("auth/v4", parameters, cancellationToken).ConfigureAwait(false);
 
             UpdateCookies(response, rest);
 
@@ -1172,13 +1178,12 @@ namespace PasswordManagerAccess.ProtonPass
         // Data
         //
 
-        // Android protocol
+        internal static readonly Settings DefaultSettings = new();
+
+        // All the emulated clients use the same API host
         internal const string BaseUrl = "https://pass-api.proton.me";
 
-        // Keep the version, User-Agent and Challenge.CreateDeviceFrame paired, as in the Proton Pass Android client.
-        // Android builds the User-Agent from Build.BRAND, which is lowercase on Pixel phones.
-        internal const string AppVersion = "android-pass@1.40.3";
-        internal const string UserAgent = "ProtonPass/1.40.3 (Android 16; google Pixel 9)";
+        internal const string SessionStorageKey = "session";
 
         // These API cookies accompany authentication and subsequent vault requests.
         internal static readonly string[] ApiCookieNames = ["Session-Id", "Tag"];

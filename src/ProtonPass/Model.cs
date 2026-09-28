@@ -475,5 +475,30 @@ namespace PasswordManagerAccess.ProtonPass
             [JsonPropertyName("State")]
             public int State { get; set; }
         }
+
+        //
+        // Local storage
+        //
+
+        // The login session saved in the secure storage between the logins
+        public record AuthSession
+        {
+            // A session can only be resumed by the client that created it
+            [JsonPropertyName("mode")]
+            [JsonConverter(typeof(JsonStringEnumConverter<LoginMode>))]
+            public required LoginMode Mode { get; init; }
+
+            [JsonPropertyName("id")]
+            public required string Id { get; init; }
+
+            [JsonPropertyName("accessToken")]
+            public required string AccessToken { get; init; }
+
+            [JsonPropertyName("refreshToken")]
+            public required string RefreshToken { get; init; }
+
+            [JsonPropertyName("scopes")]
+            public required string[] Scopes { get; init; }
+        }
     }
 }
