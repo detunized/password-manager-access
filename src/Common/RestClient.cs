@@ -120,7 +120,10 @@ namespace PasswordManagerAccess.Common
     internal class RestTransport : IRestTransport
     {
         public RestTransport()
-            : this(MakeDefaultHttpClient()) { }
+            : this(new CommonSettings()) { }
+
+        public RestTransport(CommonSettings settings)
+            : this(MakeDefaultHttpClient(settings)) { }
 
         public RestTransport(SendAsyncType sendAsync)
             : this(MakeHttpClient(sendAsync)) { }
@@ -334,7 +337,7 @@ namespace PasswordManagerAccess.Common
             _http = http;
         }
 
-        private static HttpClient MakeDefaultHttpClient()
+        private static HttpClient MakeDefaultHttpClient(CommonSettings settings)
         {
             var handler = new HttpClientHandler
             {
