@@ -81,6 +81,10 @@ namespace PasswordManagerAccess.ProtonPass
             [JsonPropertyName("Scopes")]
             public string[]? Scopes { get; init; }
 
+            // Optional, as it's only present in the refresh response, not in the basic session.
+            [JsonPropertyName("ExpiresIn")]
+            public int? ExpiresIn { get; init; }
+
             [JsonPropertyName("UID")]
             [JsonRequired]
             public string Id { get; set; } = "";
@@ -165,6 +169,10 @@ namespace PasswordManagerAccess.ProtonPass
             [JsonPropertyName("RefreshToken")]
             [JsonRequired]
             public string RefreshToken { get; set; } = "";
+
+            // Seconds until the access token expires
+            [JsonPropertyName("ExpiresIn")]
+            public required int ExpiresIn { get; init; }
 
             [JsonPropertyName("Scopes")]
             public required string[] Scopes { get; init; }
@@ -496,6 +504,10 @@ namespace PasswordManagerAccess.ProtonPass
 
             [JsonPropertyName("refreshToken")]
             public required string RefreshToken { get; init; }
+
+            // Unix seconds, like the timestamps in the Proton API
+            [JsonPropertyName("expiresAt")]
+            public required long ExpiresAt { get; init; }
 
             [JsonPropertyName("scopes")]
             public required string[] Scopes { get; init; }

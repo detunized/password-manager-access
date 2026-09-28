@@ -225,6 +225,113 @@ public class ClientTest : TestBase
     }
 
     [Fact]
+    public async Task LogIn_saves_the_access_token_expiration_time()
+    {
+        // Arrange
+        var storage = new MemoryStorage();
+        var transport = Keys(FullLogin(new RestFlow(), ["full", "pass"]), "access");
+
+        // Act
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        SavedSession(storage).ExpiresAt.ShouldBeInRange(Os.UnixSeconds() + ExpiresIn - 60, Os.UnixSeconds() + ExpiresIn);
+    }
+
+    [Fact]
+    public async Task LogIn_refreshes_a_saved_session_that_is_about_to_expire()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"], expiresAt: Os.UnixSeconds() + 60);
+        var transport = Keys(Refresh(new RestFlow(), ["full", "pass"]), "new-access");
+
+        // Act
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+
+        // Assert
+        SavedSession(storage).AccessToken.ShouldBe("new-access");
+        SavedSession(storage).ExpiresAt.ShouldBeInRange(Os.UnixSeconds() + ExpiresIn - 60, Os.UnixSeconds() + ExpiresIn);
+    }
+
+    [Fact]
+    public async Task ListAllVaults_refreshes_the_token_that_is_about_to_expire()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"]);
+        var transport = Keys(new RestFlow(), "access");
+        Refresh(transport, ["full", "pass"]);
+        transport.Get(NoShares).ExpectUrl("/pass/v1/share").ExpectHeader("Authorization", "Bearer new-access");
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+        session.AuthSession = session.AuthSession with { ExpiresAt = Os.UnixSeconds() + 60 };
+
+        // Act
+        var vaults = await Client.ListAllVaults(session, CancellationToken.None);
+
+        // Assert
+        vaults.ShouldBeEmpty();
+        SavedSession(storage).AccessToken.ShouldBe("new-access");
+        SavedSession(storage).RefreshToken.ShouldBe("new-refresh");
+        SavedSession(storage).ExpiresAt.ShouldBeInRange(Os.UnixSeconds() + ExpiresIn - 60, Os.UnixSeconds() + ExpiresIn);
+    }
+
+    [Fact]
+    public async Task ListAllVaults_refreshes_the_token_and_retries_when_the_server_rejects_it()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"]);
+        var transport = Keys(new RestFlow(), "access").Get(InvalidAccessToken, HttpStatusCode.Unauthorized).ExpectUrl("/pass/v1/share");
+        Refresh(transport, ["full", "pass"]);
+        transport.Get(NoShares).ExpectUrl("/pass/v1/share").ExpectHeader("Authorization", "Bearer new-access");
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+
+        // Act
+        var vaults = await Client.ListAllVaults(session, CancellationToken.None);
+
+        // Assert
+        vaults.ShouldBeEmpty();
+        session.AuthSession.AccessToken.ShouldBe("new-access");
+        SavedSession(storage).AccessToken.ShouldBe("new-access");
+    }
+
+    [Fact]
+    public async Task ListAllVaults_erases_the_saved_session_when_the_refresh_token_expires()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"]);
+        var transport = Keys(new RestFlow(), "access")
+            .Get(InvalidAccessToken, HttpStatusCode.Unauthorized)
+            .ExpectUrl("/pass/v1/share")
+            .Post(InvalidRefreshToken, HttpStatusCode.BadRequest)
+            .ExpectUrl("/auth/v4/refresh");
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+
+        // Act
+        var act = () => Client.ListAllVaults(session, CancellationToken.None);
+
+        // Assert
+        await act.ShouldThrowAsync<BadCredentialsException>();
+        storage.Values.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GetItem_refreshes_the_token_and_retries_when_the_server_rejects_it()
+    {
+        // Arrange
+        var storage = StoredSession(["full", "pass"]);
+        var transport = Keys(new RestFlow(), "access").Get(InvalidAccessToken, HttpStatusCode.Unauthorized).ExpectUrl("/pass/v1/share/vault-id");
+        Refresh(transport, ["full", "pass"]);
+        transport.Get(InvalidId, HttpStatusCode.BadRequest).ExpectUrl("/pass/v1/share/vault-id").ExpectHeader("Authorization", "Bearer new-access");
+        using var session = await Client.LogIn("username", "password", ClientProfile.Android, new Ui(), storage, transport, CancellationToken.None);
+
+        // Act
+        var item = await Client.GetItem("vault-id", "item-id", session, CancellationToken.None);
+
+        // Assert
+        item.AsT2.ShouldBe(NoVault.NotFound);
+        SavedSession(storage).AccessToken.ShouldBe("new-access");
+    }
+
+    [Fact]
     public async Task GetBasicSessionAndUpdate_drops_stale_authentication_before_requesting_a_session()
     {
         // Arrange
@@ -772,6 +879,7 @@ public class ClientTest : TestBase
             Id = "session",
             AccessToken = "access",
             RefreshToken = "refresh",
+            ExpiresAt = 1790683200,
             Scopes = ["full", "pass"],
         };
 
@@ -783,7 +891,9 @@ public class ClientTest : TestBase
         storage.Values.Keys.ShouldBe([Client.SessionStorageKey]);
         storage
             .Values[Client.SessionStorageKey]
-            .ShouldBe("""{"mode":"Cli","id":"session","accessToken":"access","refreshToken":"refresh","scopes":["full","pass"]}""");
+            .ShouldBe(
+                """{"mode":"Cli","id":"session","accessToken":"access","refreshToken":"refresh","expiresAt":1790683200,"scopes":["full","pass"]}"""
+            );
         loaded.ShouldBeEquivalentTo(session);
     }
 
@@ -1279,7 +1389,7 @@ public class ClientTest : TestBase
             .ExpectUrl("/core/v4/users")
             .ExpectHeader("Authorization", $"Bearer {accessToken}");
 
-    internal static MemoryStorage StoredSession(string[] scopes, string prefix = "", LoginMode mode = LoginMode.Android) =>
+    internal static MemoryStorage StoredSession(string[] scopes, string prefix = "", LoginMode mode = LoginMode.Android, long? expiresAt = null) =>
         new(
             new Dictionary<string, string>
             {
@@ -1290,6 +1400,7 @@ public class ClientTest : TestBase
                         Id = prefix + "session",
                         AccessToken = prefix + "access",
                         RefreshToken = prefix + "refresh",
+                        ExpiresAt = expiresAt ?? Os.UnixSeconds() + ExpiresIn,
                         Scopes = scopes,
                     }
                 ),
@@ -1308,6 +1419,7 @@ public class ClientTest : TestBase
             ["UID"] = prefix + "session",
             ["AccessToken"] = prefix + "access",
             ["RefreshToken"] = prefix + "refresh",
+            ["ExpiresIn"] = ExpiresIn,
             ["ServerProof"] = "proof",
             ["2FA"] = new { Enabled = mfa },
         };
@@ -1317,6 +1429,11 @@ public class ClientTest : TestBase
         return JsonSerializer.Serialize(response);
     }
 
+    internal const int ExpiresIn = 86400;
+    internal const string NoShares = """{"Code":1000,"Shares":[]}""";
+    internal const string InvalidAccessToken = """{"Code":401,"Error":"Invalid access token","Details":{}}""";
+    internal const string InvalidRefreshToken = """{"Code":10013,"Error":"Invalid refresh token","Details":{}}""";
+    internal const string InvalidId = """{"Code":2061,"Error":"Invalid ID","Details":{}}""";
     internal const string ExpiredToken = """{"Code":10013,"Error":"Token expired"}""";
     internal const string LockedSession = """{"Code":9101,"Error":"Locked","Details":{"MissingScopes":["locked"]}}""";
 }

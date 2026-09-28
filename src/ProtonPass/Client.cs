@@ -87,7 +87,67 @@ namespace PasswordManagerAccess.ProtonPass
             }
         }
 
-        public static async Task<VaultInfo[]> ListAllVaults(Session session, CancellationToken cancellationToken)
+        public static Task<VaultInfo[]> ListAllVaults(Session session, CancellationToken cancellationToken) =>
+            WithFreshToken(session, () => DownloadAllVaultInfos(session, cancellationToken), cancellationToken);
+
+        public static Task<Vault[]> DownloadAllVaults(Session session, CancellationToken cancellationToken) =>
+            WithFreshToken(session, () => DownloadAllVaultContents(session, cancellationToken), cancellationToken);
+
+        public static Task<Vault> DownloadVault(VaultInfo vaultInfo, Session session, CancellationToken cancellationToken) =>
+            WithFreshToken(session, () => DownloadVaultContent(vaultInfo, session, cancellationToken), cancellationToken);
+
+        public static Task<OneOf<Vault, NoVault>> DownloadVault(string vaultId, Session session, CancellationToken cancellationToken) =>
+            WithFreshToken(session, () => DownloadVaultContent(vaultId, session, cancellationToken), cancellationToken);
+
+        public static Task<OneOf<Account, NoItem, NoVault>> GetItem(
+            string vaultId,
+            string itemId,
+            Session session,
+            CancellationToken cancellationToken
+        ) => WithFreshToken(session, () => DownloadItem(vaultId, itemId, session, cancellationToken), cancellationToken);
+
+        public static Task LogOut(Session session, CancellationToken cancellationToken)
+        {
+            session.Dispose();
+            return Task.CompletedTask;
+        }
+
+        //
+        // Internal
+        //
+
+        // The access token expires after a day, so a long-lived session may need to refresh it before any request.
+        // The server can also reject the token earlier, in which case the operation is repeated with a new token.
+        internal static async Task<T> WithFreshToken<T>(Session session, Func<Task<T>> operation, CancellationToken cancellationToken)
+        {
+            if (IsExpiringSoon(session.AuthSession))
+                await RefreshSessionTokens(session, cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                return await operation().ConfigureAwait(false);
+            }
+            catch (TokenExpiredException)
+            {
+                // Refresh and try again below
+            }
+
+            await RefreshSessionTokens(session, cancellationToken).ConfigureAwait(false);
+            return await operation().ConfigureAwait(false);
+        }
+
+        internal static async Task RefreshSessionTokens(Session session, CancellationToken cancellationToken)
+        {
+            var authSession = await TryRefreshAuthSessionAndUpdate(session.AuthSession, session.Storage, session.Rest, cancellationToken)
+                .ConfigureAwait(false);
+
+            // A new login requires the password and possibly the UI, which the session doesn't have
+            session.AuthSession = authSession ?? throw new BadCredentialsException("The session has expired, please log in again");
+        }
+
+        internal static bool IsExpiringSoon(Model.AuthSession authSession) => authSession.ExpiresAt < Os.UnixSeconds() + TokenRefreshThresholdSeconds;
+
+        internal static async Task<VaultInfo[]> DownloadAllVaultInfos(Session session, CancellationToken cancellationToken)
         {
             var vaultShares = await RequestAllVaultShares(session.Rest, cancellationToken).ConfigureAwait(false);
 
@@ -100,9 +160,9 @@ namespace PasswordManagerAccess.ProtonPass
             return await Task.WhenAll(downloads).ConfigureAwait(false);
         }
 
-        public static async Task<Vault[]> DownloadAllVaults(Session session, CancellationToken cancellationToken)
+        internal static async Task<Vault[]> DownloadAllVaultContents(Session session, CancellationToken cancellationToken)
         {
-            // TODO: See if it's possible to refactor this function to use the ListAllVaults() above.
+            // TODO: See if it's possible to refactor this function to use the DownloadAllVaultInfos() above.
 
             // 1. Get all vault shares info
             var vaultShares = await RequestAllVaultShares(session.Rest, cancellationToken).ConfigureAwait(false);
@@ -118,22 +178,22 @@ namespace PasswordManagerAccess.ProtonPass
             return await Task.WhenAll(downloads).ConfigureAwait(false);
         }
 
-        public static async Task<Vault> DownloadVault(VaultInfo vaultInfo, Session session, CancellationToken cancellationToken)
+        internal static async Task<Vault> DownloadVaultContent(VaultInfo vaultInfo, Session session, CancellationToken cancellationToken)
         {
             var items = await DownloadVaultItems(vaultInfo.Id, vaultInfo.VaultKey, session.Rest, cancellationToken).ConfigureAwait(false);
             return new Vault(vaultInfo, items.ToArray());
         }
 
-        public static async Task<OneOf<Vault, NoVault>> DownloadVault(string vaultId, Session session, CancellationToken cancellationToken)
+        internal static async Task<OneOf<Vault, NoVault>> DownloadVaultContent(string vaultId, Session session, CancellationToken cancellationToken)
         {
             var maybeVaultInfo = await GetOrDownloadVaultInfo(vaultId, session, cancellationToken).ConfigureAwait(false);
             if (maybeVaultInfo.IsT1)
                 return maybeVaultInfo.AsT1; // NoVault
 
-            return await DownloadVault(maybeVaultInfo.AsT0, session, cancellationToken).ConfigureAwait(false);
+            return await DownloadVaultContent(maybeVaultInfo.AsT0, session, cancellationToken).ConfigureAwait(false);
         }
 
-        public static async Task<OneOf<Account, NoItem, NoVault>> GetItem(
+        internal static async Task<OneOf<Account, NoItem, NoVault>> DownloadItem(
             string vaultId,
             string itemId,
             Session session,
@@ -153,16 +213,6 @@ namespace PasswordManagerAccess.ProtonPass
                 _ => throw new InternalErrorException($"Logic error: unexpected OneOf index {maybeItem.Index}"),
             };
         }
-
-        public static Task LogOut(Session session, CancellationToken cancellationToken)
-        {
-            session.Dispose();
-            return Task.CompletedTask;
-        }
-
-        //
-        // Internal
-        //
 
         internal static async Task<OneOf<VaultInfo, NoVault>> GetOrDownloadVaultInfo(
             string vaultId,
@@ -186,7 +236,7 @@ namespace PasswordManagerAccess.ProtonPass
 
         // Alternative flows through the state machine (the numbered items are not consecutive steps):
         // 1. New session: Authenticate -> LoadKeys -> done.
-        // 2. Saved session: LoadKeys -> done.
+        // 2. Saved session: LoadKeys -> done, or Refresh -> LoadKeys when the token is about to expire.
         // 3. Missing pass scope: (LoadKeys or Refresh) -> UnlockPass -> Refresh -> LoadKeys.
         // 4. Expired access token: (LoadKeys, UnlockPass, or UnlockAccount) -> Refresh -> LoadKeys.
         // 5. Missing locked scope: (LoadKeys, Refresh, or UnlockPass) -> UnlockAccount -> retry.
@@ -223,7 +273,7 @@ namespace PasswordManagerAccess.ProtonPass
             if (authSession != null)
             {
                 SetAuthHeaders(authSession.Id, authSession.AccessToken, rest);
-                step = LoginStep.LoadKeys;
+                step = IsExpiringSoon(authSession) ? LoginStep.Refresh : LoginStep.LoadKeys;
             }
 
             // Each recovery runs once per session; full logins are capped separately.
@@ -307,7 +357,7 @@ namespace PasswordManagerAccess.ProtonPass
 
                             // Older accounts may have no salt, in which case the password is the key passphrase.
                             var keyPassphrase = DeriveKeyPassphrase(password, salts.FirstOrDefault(x => x.Id == primaryKey.Id)?.Salt);
-                            return new Session(primaryKey, keyPassphrase, rest, transport);
+                            return new Session(primaryKey, keyPassphrase, authSession, storage, rest, transport);
                         }
                         default:
                             throw new InternalErrorException($"Unexpected login step: {step}");
@@ -415,6 +465,9 @@ namespace PasswordManagerAccess.ProtonPass
                     // 2. Submit the SRP proof to the server. At this point we could get the CAPTCHA challenge.
                     var auth = await SubmitSrpProof(username, authInfo.SrpSession, proof, profile, rest, cancellationToken).ConfigureAwait(false);
 
+                    // The token lifetime starts with this response, 2FA below doesn't extend it
+                    var expiresAt = Os.UnixSeconds() + auth.ExpiresIn;
+
                     if (auth.PasswordMode == PasswordModeTwoPassword)
                         throw new UnsupportedFeatureException("Proton account two-password mode is not supported yet");
 
@@ -433,6 +486,7 @@ namespace PasswordManagerAccess.ProtonPass
                         Id = auth.SessionId,
                         AccessToken = auth.AccessToken,
                         RefreshToken = auth.RefreshToken,
+                        ExpiresAt = expiresAt,
                         Scopes = scopes,
                     };
                     await UpdateSession(session, storage, rest, cancellationToken).ConfigureAwait(false);
@@ -606,6 +660,9 @@ namespace PasswordManagerAccess.ProtonPass
                     Id = session.Id,
                     AccessToken = session.AccessToken,
                     RefreshToken = session.RefreshToken,
+                    ExpiresAt =
+                        Os.UnixSeconds()
+                        + (session.ExpiresIn ?? throw new InternalErrorException("Auth refresh response did not include the expiration time")),
                     Scopes = session.Scopes ?? throw new InternalErrorException("Auth refresh response did not include scopes"),
                 };
 
@@ -1184,6 +1241,9 @@ namespace PasswordManagerAccess.ProtonPass
         internal const string BaseUrl = "https://pass-api.proton.me";
 
         internal const string SessionStorageKey = "session";
+
+        // Refresh the access token a bit earlier to avoid it expiring in the middle of an operation
+        internal const int TokenRefreshThresholdSeconds = 5 * 60;
 
         // These API cookies accompany authentication and subsequent vault requests.
         internal static readonly string[] ApiCookieNames = ["Session-Id", "Tag"];
