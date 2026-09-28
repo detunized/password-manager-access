@@ -1,5 +1,14 @@
 # Changelog
 
+## 35.5.0
+  - Common: added `CommonSettings`, the base for module settings
+  - ProtonPass: added `Settings` with a login mode that emulates either the Android app (default) or
+    the official Proton Pass CLI (see UPGRADE.md)
+  - ProtonPass: a long-lived session now refreshes its access token before it expires or when the
+    server rejects it
+  - ProtonPass: the saved session is now stored as a single JSON object with the token expiration
+    time; sessions saved by older versions need one full login
+
 ## 35.4.0
   - Common: requests now prefer HTTP/2 and fall back to HTTP/1.1
   - ProtonPass: login now matches the Android app more closely, including its device challenge,

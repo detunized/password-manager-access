@@ -1,5 +1,31 @@
 # Upgrade notes
 
+## To 35.5.0
+
+### ProtonPass
+
+Backwards compatible. `Client.OpenAll` and `Client.LogIn` gained overloads that take `Settings`. The
+existing overloads keep the previous behavior: the Android login mode.
+
+```cs
+var settings = new Settings
+{
+    LoginMode = LoginMode.Cli,
+};
+var vaults = await Client.OpenAll(username, password, settings, ui, storage, cancellationToken);
+```
+
+- `LoginMode.Android` emulates the Proton Pass Android app, `LoginMode.Cli` the official Proton Pass
+  CLI. A saved session is only resumed by the mode that created it, so switching modes requires a
+  full login.
+- The saved session format changed. The first login after the upgrade is a full login, including
+  2FA or CAPTCHA when Proton asks for it. The old storage keys `session-id`, `access-token`,
+  `refresh-token` and `scopes` are no longer used and are not removed automatically.
+- A `Session` now refreshes its access token when it's about to expire or gets rejected, and saves
+  the new tokens to the storage passed to `LogIn`. Keep that storage usable for as long as the
+  session is open. When the refresh token is no longer valid, calls throw
+  `BadCredentialsException` and a new `LogIn` is needed.
+
 ## To 35.2.0
 
 ### RoboForm
