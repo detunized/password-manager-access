@@ -6,6 +6,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
@@ -30,7 +31,9 @@ static class Program
             // This avoids Cloudflare bot detection that blocks Selenium/WebDriver.
             const int debugPort = 9223;
             var userDataDir = Path.Combine(Path.GetTempPath(), "nordpass-chrome-debug");
-            var chromeArgs = $"--remote-debugging-port={debugPort} --user-data-dir=\"{userDataDir}\" \"{url}\"";
+            // A fresh profile would otherwise show the first-run intro page instead of the URL
+            var chromeArgs =
+                $"--remote-debugging-port={debugPort} --user-data-dir=\"{userDataDir}\" --no-first-run --no-default-browser-check \"{url}\"";
 
             var chromePath = FindChromePath();
             if (chromePath == null)
@@ -67,10 +70,13 @@ static class Program
                     try
                     {
                         var json = await http.GetStringAsync($"http://localhost:{debugPort}/json", cancellationToken).ConfigureAwait(false);
-                        var tabs = JsonSerializer.Deserialize<JsonElement[]>(json);
-                        if (tabs is { Length: > 0 })
+                        var targets = JsonSerializer.Deserialize<JsonElement[]>(json) ?? [];
+
+                        // Newer Chrome versions list browser UI targets like the omnibox popup before the tab
+                        var page = targets.FirstOrDefault(t => t.GetProperty("type").GetString() == "page");
+                        if (page.ValueKind == JsonValueKind.Object)
                         {
-                            wsUrl = tabs[0].GetProperty("webSocketDebuggerUrl").GetString();
+                            wsUrl = page.GetProperty("webSocketDebuggerUrl").GetString();
                             break;
                         }
                     }
