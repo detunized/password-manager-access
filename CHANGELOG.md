@@ -1,5 +1,9 @@
 # Changelog
 
+## 35.5.3
+  - Duo: fixed LastPass and 1Password logins when Duo shows the traditional prompt to a Web SDK v4
+    authentication request
+
 ## 35.5.2
   - NordPass: fixed the example not detecting the completed login in newer Chrome versions or
     with a fresh browser profile
