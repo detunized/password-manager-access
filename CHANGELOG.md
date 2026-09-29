@@ -1,5 +1,8 @@
 # Changelog
 
+## 35.5.1
+  - NordPass: fixed missing shared items after the recipient moves them into a personal folder
+
 ## 35.5.0
   - Common: added `CommonSettings`, the base for module settings
   - ProtonPass: added `Settings` with a login mode that emulates either the Android app (default) or
