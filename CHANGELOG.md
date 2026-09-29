@@ -1,5 +1,9 @@
 # Changelog
 
+## 35.5.2
+  - NordPass: fixed the example not detecting the completed login in newer Chrome versions or
+    with a fresh browser profile
+
 ## 35.5.1
   - NordPass: fixed missing shared items after the recipient moves them into a personal folder
 
