@@ -18,7 +18,7 @@ namespace PasswordManagerAccess.Test.Common
     using HttpCookies = Dictionary<string, string>;
     using HttpHeaders = Dictionary<string, string>;
     using PostParameters = Dictionary<string, object>;
-    using SendAsyncType = Func<HttpRequestMessage, Task<HttpResponseMessage>>;
+    using SendAsyncType = Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>;
 
     // TODO: Test redirects
     public class RestClientTest
@@ -763,11 +763,13 @@ namespace PasswordManagerAccess.Test.Common
             Action<HttpRequestMessage> assertRequest
         )
         {
-            using var transport = new RestTransport(request =>
-            {
-                assertRequest(request);
-                return RespondWith(responseContent, RestClient.NoHeaders)(request);
-            });
+            using var transport = new RestTransport(
+                (request, token) =>
+                {
+                    assertRequest(request);
+                    return RespondWith(responseContent, RestClient.NoHeaders)(request, token);
+                }
+            );
             restCall(new RestClient(transport, "", signer, defaultHeaders, defaultCookies));
         }
 
@@ -814,7 +816,7 @@ namespace PasswordManagerAccess.Test.Common
         // Each hop: (request URL, status to return, Location header to set — null for a terminal response).
         internal static RestClient ServeRedirectChain(params (string Url, HttpStatusCode Status, string Location)[] hops)
         {
-            SendAsyncType send = request =>
+            SendAsyncType send = (request, _) =>
             {
                 var url = request.RequestUri!.AbsoluteUri;
                 foreach (var hop in hops)
@@ -862,7 +864,7 @@ namespace PasswordManagerAccess.Test.Common
             HttpStatusCode status = HttpStatusCode.OK
         )
         {
-            return request =>
+            return (request, _) =>
             {
                 var responseMessage = new HttpResponseMessage(status) { Content = responseContent, RequestMessage = request };
 

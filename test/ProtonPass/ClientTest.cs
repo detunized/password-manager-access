@@ -118,16 +118,18 @@ public class ClientTest : TestBase
     {
         // Arrange
         var headers = new List<(string Name, string Value)>();
-        using var transport = new RestTransport(request =>
-        {
-            headers.AddRange(request.Headers.NonValidated.Select(x => (x.Key, x.Value.ToString())));
-            return Task.FromResult(
-                new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
-                {
-                    Content = new StringContent("""{"Code":2028,"Error":"Login temporarily restricted"}"""),
-                }
-            );
-        });
+        using var transport = new RestTransport(
+            (request, _) =>
+            {
+                headers.AddRange(request.Headers.NonValidated.Select(x => (x.Key, x.Value.ToString())));
+                return Task.FromResult(
+                    new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                    {
+                        Content = new StringContent("""{"Code":2028,"Error":"Login temporarily restricted"}"""),
+                    }
+                );
+            }
+        );
 
         // Act
         var act = () => Client.LogIn("username", "password", ClientProfile.Android, null!, new NullStorage(), transport, CancellationToken.None);
@@ -149,16 +151,18 @@ public class ClientTest : TestBase
     {
         // Arrange
         var headers = new List<(string Name, string Value)>();
-        using var transport = new RestTransport(request =>
-        {
-            headers.AddRange(request.Headers.NonValidated.Select(x => (x.Key, x.Value.ToString())));
-            return Task.FromResult(
-                new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
-                {
-                    Content = new StringContent("""{"Code":2028,"Error":"Login temporarily restricted"}"""),
-                }
-            );
-        });
+        using var transport = new RestTransport(
+            (request, _) =>
+            {
+                headers.AddRange(request.Headers.NonValidated.Select(x => (x.Key, x.Value.ToString())));
+                return Task.FromResult(
+                    new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                    {
+                        Content = new StringContent("""{"Code":2028,"Error":"Login temporarily restricted"}"""),
+                    }
+                );
+            }
+        );
 
         // Act
         var act = () => Client.LogIn("username", "password", ClientProfile.Cli, null!, new NullStorage(), transport, CancellationToken.None);
@@ -335,14 +339,16 @@ public class ClientTest : TestBase
     public async Task GetBasicSessionAndUpdate_drops_stale_authentication_before_requesting_a_session()
     {
         // Arrange
-        using var transport = new RestTransport(request =>
-        {
-            request.Headers.Contains("Authorization").ShouldBeFalse();
-            request.Headers.Contains("X-Pm-Uid").ShouldBeFalse();
-            request.Headers.Contains("X-Pm-Human-Verification-Token").ShouldBeFalse();
-            request.Headers.Contains("X-Pm-Human-Verification-Token-Type").ShouldBeFalse();
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(GetFixture("sessions")) });
-        });
+        using var transport = new RestTransport(
+            (request, _) =>
+            {
+                request.Headers.Contains("Authorization").ShouldBeFalse();
+                request.Headers.Contains("X-Pm-Uid").ShouldBeFalse();
+                request.Headers.Contains("X-Pm-Human-Verification-Token").ShouldBeFalse();
+                request.Headers.Contains("X-Pm-Human-Verification-Token-Type").ShouldBeFalse();
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(GetFixture("sessions")) });
+            }
+        );
         var rest = new RestClient(transport, Client.BaseUrl, useSystemJson: true);
         Client.SetAuthHeaders("expired-id", "expired-token", rest);
         rest.AddOrUpdateHeader("X-Pm-Human-Verification-Token", "previous-verification");

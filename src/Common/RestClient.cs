@@ -20,7 +20,7 @@ namespace PasswordManagerAccess.Common
     using PostParameters = Dictionary<string, object>;
     using ReadOnlyHttpCookies = IReadOnlyDictionary<string, string>;
     using ReadOnlyHttpHeaders = IReadOnlyDictionary<string, string>;
-    using SendAsyncType = Func<HttpRequestMessage, Task<HttpResponseMessage>>;
+    using SendAsyncType = Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>;
 
     // Generic response
     internal class RestResponse
@@ -69,19 +69,10 @@ namespace PasswordManagerAccess.Common
     // RestMessageHandler
     //
 
-    internal class RestMessageHandler : HttpMessageHandler
+    internal class RestMessageHandler(SendAsyncType sendAsync) : HttpMessageHandler
     {
-        public RestMessageHandler(SendAsyncType sendAsync)
-        {
-            _sendAsync = sendAsync;
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            return _sendAsync(request);
-        }
-
-        private readonly SendAsyncType _sendAsync;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            sendAsync(request, cancellationToken);
     }
 
     //
@@ -229,16 +220,15 @@ namespace PasswordManagerAccess.Common
         {
             allocatedResult.RequestUri = uri;
 
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using var request = new HttpRequestMessage(method, uri);
+            request.Content = content;
+            request.Version = HttpVersion.Version20;
+            request.VersionPolicy = HttpVersionPolicy.RequestVersionOrLower;
+
             try
             {
-                // TODO: Dispose this
-                var request = new HttpRequestMessage(method, uri)
-                {
-                    Content = content,
-                    Version = HttpVersion.Version20,
-                    VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
-                };
-
                 // Set headers
                 foreach (var h in headers)
                     request.Headers.TryAddWithoutValidation(h.Key, h.Value);
@@ -250,11 +240,8 @@ namespace PasswordManagerAccess.Common
                     request.Headers.TryAddWithoutValidation("Cookie", cookieHeaderValue);
                 }
 
-                // Don't use .Result here but rather .GetAwaiter().GetResult()
-                // It produces a nicer call stack and no AggregateException nonsense
-                // https://stackoverflow.com/a/36427080/362938
-                // TODO: Dispose this?
-                var response = _http.SendAsync(request).GetAwaiter().GetResult();
+                // This overload waits for headers and the full body, so HttpClient.Timeout covers both.
+                using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
                 var responseCookies = ParseResponseCookies(response, uri);
                 var allCookies = cookies.MergeCopy(responseCookies);
@@ -272,7 +259,17 @@ namespace PasswordManagerAccess.Common
                     if (newUri.Scheme is "http" or "https")
                     {
                         // Redirect always does a GET with no content
-                        MakeRequest(newUri, HttpMethod.Get, null, headers, allCookies, maxRedirectCount - 1, allocatedResult);
+                        await MakeRequestAsync(
+                                newUri,
+                                HttpMethod.Get,
+                                null,
+                                headers,
+                                allCookies,
+                                maxRedirectCount - 1,
+                                allocatedResult,
+                                cancellationToken
+                            )
+                            .ConfigureAwait(false);
                         return;
                     }
 
@@ -286,10 +283,10 @@ namespace PasswordManagerAccess.Common
                 switch (allocatedResult)
                 {
                     case RestResponse<string> text:
-                        text.Content = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+                        text.Content = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                         break;
                     case RestResponse<byte[]> binary:
-                        binary.Content = await response.Content.ReadAsByteArrayAsync().ConfigureAwait(false);
+                        binary.Content = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
                         break;
                     default:
                         throw new InternalErrorException($"Unsupported content type {typeof(TContent)}");
@@ -301,6 +298,11 @@ namespace PasswordManagerAccess.Common
             catch (HttpRequestException e)
             {
                 allocatedResult.Error = e;
+            }
+            finally
+            {
+                // The caller owns the request body.
+                request.Content = null;
             }
         }
 
@@ -329,10 +331,10 @@ namespace PasswordManagerAccess.Common
             }
 
             // Extract cookies
-            return jar.GetCookies(uri).Cast<Cookie>().ToDictionary(x => x.Name, x => x.Value);
+            return jar.GetCookies(uri).ToDictionary(x => x.Name, x => x.Value);
         }
 
-        private RestTransport(HttpClient http)
+        internal RestTransport(HttpClient http)
         {
             _http = http;
         }
