@@ -920,7 +920,7 @@ namespace PasswordManagerAccess.ProtonPass
             var vaultInfo = await DownloadVaultInfo(vaultShare, primaryKey, keyPassphrase, rest, cancellationToken).ConfigureAwait(false);
 
             // 2. Get all the vault items
-            var accounts = await DownloadVaultItems(vaultInfo.Id, vaultInfo.VaultKey, rest, cancellationToken);
+            var accounts = await DownloadVaultItems(vaultInfo.Id, vaultInfo.VaultKey, rest, cancellationToken).ConfigureAwait(false);
 
             // 3. Done
             return new Vault(vaultInfo, accounts.ToArray());

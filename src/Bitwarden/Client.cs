@@ -66,7 +66,8 @@ public static class Client
     // This method downloads the vault from the server. The session must be obtained from LogIn.
     public static async Task<Vault> DownloadVault(Session session, CancellationToken cancellationToken)
     {
-        var encryptedVault = await TryRefreshTokenRetry(() => FetchVault(session.Rest, cancellationToken), session, cancellationToken);
+        var encryptedVault = await TryRefreshTokenRetry(() => FetchVault(session.Rest, cancellationToken), session, cancellationToken)
+            .ConfigureAwait(false);
         return DecryptVault(encryptedVault, session.Key);
     }
 
@@ -92,10 +93,11 @@ public static class Client
     public static async Task<OneOf<Account, SshKey, NoItem>> GetItem(string itemId, Session session, CancellationToken cancellationToken)
     {
         var maybeItem = await TryRefreshTokenRetry(
-            () => FetchItemAndMaybeFoldersAndCollections(itemId, session, cancellationToken),
-            session,
-            cancellationToken
-        );
+                () => FetchItemAndMaybeFoldersAndCollections(itemId, session, cancellationToken),
+                session,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
 
         return maybeItem.Value switch
         {
@@ -122,7 +124,7 @@ public static class Client
             session.Rest.RemoveHeader("Authorization");
         }
 
-        if (!await RefreshAuthToken(session, cancellationToken))
+        if (!await RefreshAuthToken(session, cancellationToken).ConfigureAwait(false))
             throw new TokenExpiredException("Access token is expired and cannot be refreshed");
 
         return await func().ConfigureAwait(false);

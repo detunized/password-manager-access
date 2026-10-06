@@ -32,7 +32,7 @@ namespace PasswordManagerAccess.Common
         {
             try
             {
-                return FromValue(await func());
+                return FromValue(await func().ConfigureAwait(false));
             }
             catch (OperationCanceledException)
             {
