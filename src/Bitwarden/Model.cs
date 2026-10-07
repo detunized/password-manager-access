@@ -228,7 +228,7 @@ internal static class Model
         [JsonPropertyName("expires_in")]
         public required int ExpiresInSeconds { get; init; }
 
-        // Optional, as refresh tokens are not available in the API mode
+        // Optional in API mode and when a refresh response does not issue a replacement token.
         [JsonPropertyName("refresh_token")]
         public string? RefreshToken { get; init; }
     }

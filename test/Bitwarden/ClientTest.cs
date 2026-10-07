@@ -14,7 +14,7 @@ using Xunit;
 
 namespace PasswordManagerAccess.Test.Bitwarden
 {
-    public class ClientTest : TestBase
+    public partial class ClientTest : TestBase
     {
         [Theory]
         [InlineData(null)]

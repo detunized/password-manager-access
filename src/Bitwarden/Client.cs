@@ -262,14 +262,15 @@ public static class Client
 
             // Update the rest, session and storage
             session.Rest.AddOrUpdateHeader("Authorization", authToken);
-            session.RefreshToken = token.RefreshToken;
+            // Keep the existing refresh token when the response does not provide a replacement.
+            session.RefreshToken = token.RefreshToken ?? session.RefreshToken;
 
             await StoreAuth(
                     new Model.Auth
                     {
                         AuthToken = authToken,
                         ExpiresAt = expiresAt,
-                        RefreshToken = token.RefreshToken,
+                        RefreshToken = session.RefreshToken,
                     },
                     session.Storage,
                     cancellationToken

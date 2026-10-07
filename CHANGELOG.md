@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+  - Bitwarden: keep the existing refresh token when a successful token refresh does not return
+    a replacement, so future token refreshes remain possible
+
 ## 35.5.3
   - Duo: fixed LastPass and 1Password logins when Duo shows the traditional prompt to a Web SDK v4
     authentication request
