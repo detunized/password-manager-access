@@ -21,7 +21,7 @@ namespace PasswordManagerAccess.Test.Common
     using SendAsyncType = Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>;
 
     // TODO: Test redirects
-    public class RestClientTest
+    public partial class RestClientTest
     {
         [Fact]
         public void IsSuccessful_is_false_on_null_data()

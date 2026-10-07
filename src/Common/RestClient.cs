@@ -465,6 +465,9 @@ namespace PasswordManagerAccess.Common
         public readonly ISimpleLogger Logger;
         public readonly bool UseSystemJson;
 
+        // Synchronous requests do not support retries; RetryPolicy applies only to async requests.
+        public readonly RestRetryPolicy RetryPolicy;
+
         // Mutable state behind r/o properties
         private readonly Dictionary<string, string> _defaultHeaders;
         private readonly Dictionary<string, string> _defaultCookies;
@@ -476,7 +479,8 @@ namespace PasswordManagerAccess.Common
             ReadOnlyHttpHeaders defaultHeaders = null,
             ReadOnlyHttpHeaders defaultCookies = null,
             ISimpleLogger logger = null,
-            bool useSystemJson = false
+            bool useSystemJson = false,
+            RestRetryPolicy retryPolicy = null
         )
         {
             Transport = transport;
@@ -484,6 +488,7 @@ namespace PasswordManagerAccess.Common
             Signer = signer ?? new UnitRequestSigner();
             Logger = logger;
             UseSystemJson = useSystemJson;
+            RetryPolicy = retryPolicy;
 
             // We need a copy to make sure the caller doesn't mutate the original headers
             _defaultHeaders = defaultHeaders?.Count > 0 ? new Dictionary<string, string>(defaultHeaders) : [];
@@ -769,6 +774,7 @@ namespace PasswordManagerAccess.Common
             return response;
         }
 
+        // Synchronous requests do not support retries; RetryPolicy applies only to async requests.
         private TResponse MakeRequest<TResponse, TContent>(
             string endpoint,
             HttpMethod method,

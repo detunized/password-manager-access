@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -553,6 +554,69 @@ internal partial class RestClient
 
     // TODO: Merge the code with MakeRequest sync version
     private async Task<TResponse> MakeRequestAsync<TResponse, TContent>(
+        string endpoint,
+        HttpMethod method,
+        HttpContent content,
+        HttpHeaders headers,
+        HttpCookies cookies,
+        int maxRedirects,
+        TResponse allocatedResult,
+        CancellationToken cancellationToken
+    )
+        where TResponse : RestResponse<TContent>, new()
+    {
+        var canRetry = RetryPolicy?.CanRetryRequest(method, MakeAbsoluteUri(endpoint)) == true;
+        if (!canRetry)
+            return await MakeRequestOnceAsync<TResponse, TContent>(
+                    endpoint,
+                    method,
+                    content,
+                    headers,
+                    cookies,
+                    maxRedirects,
+                    allocatedResult,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+        using var ownedContent = content;
+        var timer = Stopwatch.StartNew();
+        var contentBytes = content == null ? null : await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
+
+        for (var retries = 0; ; retries++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            // Handlers can consume or close a body's cached stream, so each attempt needs fresh content.
+            using var attemptContent = content == null ? null : new ByteArrayContent(contentBytes);
+            if (attemptContent != null)
+                foreach (var (name, values) in content.Headers)
+                    attemptContent.Headers.TryAddWithoutValidation(name, values);
+
+            var response = await MakeRequestOnceAsync<TResponse, TContent>(
+                    endpoint,
+                    method,
+                    attemptContent,
+                    headers,
+                    cookies,
+                    maxRedirects,
+                    allocatedResult,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            var delay = RestRetryPolicy.GetRetryDelay(response, retries, timer.Elapsed);
+            if (delay == null)
+                return response;
+
+            await RetryPolicy.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // Never carry a failed response's error, status, or content into the next attempt.
+            allocatedResult = new TResponse();
+        }
+    }
+
+    internal async Task<TResponse> MakeRequestOnceAsync<TResponse, TContent>(
         string endpoint,
         HttpMethod method,
         HttpContent content,
