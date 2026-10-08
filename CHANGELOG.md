@@ -1,6 +1,14 @@
 # Changelog
 
 ## Next release
+  - Common: async requests now honor the cancellation token while sending and reading the response;
+    a canceled token stops a request before it is sent
+  - Common: an HTTP timeout on an async request is now reported as a network error instead of
+    escaping as `TaskCanceledException`
+  - Common: added `TemporaryServerErrorException` for temporary server failures
+  - Bitwarden: requests are now retried on HTTP 502/503/504, HTTP 429, network errors and HTTP
+    timeouts; temporary failures throw `TemporaryServerErrorException` instead of
+    `InternalErrorException` (see UPGRADE.md)
   - Bitwarden: keep the existing refresh token when a successful token refresh does not return
     a replacement, so future token refreshes remain possible
 
