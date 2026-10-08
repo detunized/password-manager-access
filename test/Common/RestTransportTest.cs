@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -135,6 +136,30 @@ public class RestTransportTest
         response.Content.ShouldBe("response");
         responseBody.Disposed.ShouldBeTrue();
         (await requestBody.ReadAsStringAsync(DefaultCt)).ShouldBe("request");
+    }
+
+    [Theory]
+    [InlineData("sid=root; Path=/", "sid=api; Path=/api")]
+    [InlineData("sid=api; Path=/api", "sid=root; Path=/")]
+    public async Task Response_cookies_keep_most_specific_path_for_duplicate_names(string first, string second)
+    {
+        // Arrange
+        using var transport = new RestTransport(
+            (_, _) =>
+            {
+                var response = Response(HttpStatusCode.OK, "ok");
+                response.Headers.Add("Set-Cookie", [first, second]);
+                return Task.FromResult(response);
+            }
+        );
+        var rest = new RestClient(transport);
+
+        // Act
+        var response = await rest.GetAsync("https://example.com/api/test", DefaultCt);
+
+        // Assert
+        response.Error.ShouldBeNull();
+        response.Cookies.ShouldBe(new Dictionary<string, string> { ["sid"] = "api" });
     }
 
     //

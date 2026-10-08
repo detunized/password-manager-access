@@ -6,6 +6,7 @@
   - Common: an HTTP timeout on an async request is now reported as a network error instead of
     escaping as `TaskCanceledException`
   - Common: added `TemporaryServerErrorException` for temporary server failures
+  - Common: fixed a crash when a response sets cookies with the same name for different paths
   - Bitwarden: requests are now retried on HTTP 502/503/504, HTTP 429, network errors and HTTP
     timeouts; temporary failures throw `TemporaryServerErrorException` instead of
     `InternalErrorException` (see UPGRADE.md)

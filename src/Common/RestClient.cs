@@ -338,8 +338,13 @@ namespace PasswordManagerAccess.Common
                 }
             }
 
-            // Extract cookies
-            return jar.GetCookies(uri).ToDictionary(x => x.Name, x => x.Value);
+            // The same name can be set for different paths or domains. CookieContainer returns the most
+            // specific cookie first, so keep that one like a browser sending the Cookie header would.
+            var result = new HttpCookies();
+            foreach (Cookie cookie in jar.GetCookies(uri))
+                result.TryAdd(cookie.Name, cookie.Value);
+
+            return result;
         }
 
         internal RestTransport(HttpClient http)
