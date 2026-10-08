@@ -1,5 +1,15 @@
 # Upgrade notes
 
+## Next release
+
+### Bitwarden
+
+All requests, including token exchanges, now retry HTTP 502/503/504, HTTP 429, network errors,
+and HTTP timeouts up to three times, with 0.5/1/2-second backoff. Caller cancellation stops
+immediately. Retry waits have a combined 30-second budget, excluding time spent on HTTP
+requests. Retry-After is honored when it fits that budget; longer waits return the failure to
+the caller. Each request keeps its existing HTTP timeout, so the total operation can take longer.
+
 ## To 35.5.0
 
 ### ProtonPass

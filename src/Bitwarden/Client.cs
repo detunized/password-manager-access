@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -111,6 +112,7 @@ public static class Client
     // Internal
     //
 
+    // Call `func` and if it fails because of the expired token, try to refresh the token and call `func` again
     internal static async Task<T> TryRefreshTokenRetry<T>(Func<Task<T>> func, Session session, CancellationToken cancellationToken)
     {
         try
@@ -119,15 +121,25 @@ public static class Client
         }
         catch (TokenExpiredException)
         {
-            // The token is expired, delete it
-            await session.Storage.DeleteString(AuthKey, cancellationToken).ConfigureAwait(false);
+            // Keep the stored refresh token until the server confirms it is invalid.
             session.Rest.RemoveHeader("Authorization");
         }
 
-        if (!await RefreshAuthToken(session, cancellationToken).ConfigureAwait(false))
-            throw new TokenExpiredException("Access token is expired and cannot be refreshed");
+        await RefreshAuthTokenOrThrow(session, cancellationToken).ConfigureAwait(false);
 
         return await func().ConfigureAwait(false);
+    }
+
+    internal static async Task RefreshAuthTokenOrThrow(Session session, CancellationToken cancellationToken)
+    {
+        if (await RefreshAuthToken(session, cancellationToken).ConfigureAwait(false))
+            return;
+
+        await session.Storage.DeleteString(AuthKey, cancellationToken).ConfigureAwait(false);
+        session.Rest.RemoveHeader("Authorization");
+        session.RefreshToken = null;
+
+        throw new TokenExpiredException("Access token is expired and cannot be refreshed");
     }
 
     internal static async Task<Vault> DownloadAndLogOut(Session session, CancellationToken cancellationToken)
@@ -280,7 +292,13 @@ public static class Client
             return true;
         }
 
-        return false;
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            return false;
+
+        if (response.StatusCode == HttpStatusCode.BadRequest && GetServerError(response)?.Id is "invalid_grant" or "invalid_client")
+            return false;
+
+        throw MakeSpecializedError(response);
     }
 
     private static Session DecryptProfileToSession(
@@ -389,7 +407,13 @@ public static class Client
         if (baseUrl.IsNullOrEmpty())
             throw new ArgumentException("Base URL must not be null or empty", nameof(baseUrl));
 
-        return new RestClient(transport, baseUrl.TrimEnd('/'), defaultHeaders: DefaultRestHeaders, useSystemJson: true);
+        return new RestClient(
+            transport,
+            baseUrl.TrimEnd('/'),
+            defaultHeaders: DefaultRestHeaders,
+            useSystemJson: true,
+            retryPolicy: new RestRetryPolicy()
+        );
     }
 
     //
@@ -792,6 +816,9 @@ public static class Client
     {
         if (response.IsNetworkError)
             return new NetworkErrorException("Network error has occurred", response.Error);
+
+        if (RestRetryPolicy.IsTransientStatus(response.StatusCode))
+            return new TemporaryServerErrorException(response.StatusCode, RestRetryPolicy.GetRetryAfter(response, DateTimeOffset.UtcNow));
 
         if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
             return new TokenExpiredException("The authentication token is invalid or has expired");
