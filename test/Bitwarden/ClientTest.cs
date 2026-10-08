@@ -44,6 +44,16 @@ namespace PasswordManagerAccess.Test.Bitwarden
         }
 
         [Fact]
+        public void MakeRestClient_enables_retries()
+        {
+            // Arrange/Act
+            var rest = Client.MakeRestClient("https://base.url", new RestFlow());
+
+            // Assert
+            rest.RetryPolicy.ShouldNotBeNull();
+        }
+
+        [Fact]
         public async Task RequestAuthInfo_makes_POST_request_to_specific_endpoint_and_returns_result_pbdkf2()
         {
             // Arrange

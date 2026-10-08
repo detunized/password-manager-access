@@ -156,22 +156,7 @@ public partial class ClientTest
     // Helpers
     //
 
-    private static RestClient MakeRest(RestFlow flow, string baseUrl = BaseUrl)
-    {
-        var rest = Client.MakeRestClient(baseUrl, flow);
-        rest.RetryPolicy.ShouldNotBeNull();
-        var retryPolicy = new RestRetryPolicy { Delay = (_, _) => Task.CompletedTask };
-        return new RestClient(
-            rest.Transport,
-            rest.BaseUrl,
-            signer: rest.Signer,
-            defaultHeaders: rest.DefaultHeaders,
-            defaultCookies: rest.DefaultCookies,
-            logger: rest.Logger,
-            useSystemJson: rest.UseSystemJson,
-            retryPolicy: retryPolicy
-        );
-    }
+    private static RestClient MakeRest(RestFlow flow) => Client.MakeRestClient(BaseUrl, flow, NoDelayRetryPolicy);
 
     private static MemoryStorage MakeStorage(bool expired = false) =>
         new(
@@ -233,6 +218,7 @@ public partial class ClientTest
     // Data
     //
 
+    private static readonly RestRetryPolicy NoDelayRetryPolicy = new() { Delay = (_, _) => Task.CompletedTask };
     private const string Email = "test@example.com";
     private const string Password = "test-master-password";
     private const string TokenJson =

@@ -402,7 +402,7 @@ public static class Client
         );
     }
 
-    internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport)
+    internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport, RestRetryPolicy? retryPolicy = null)
     {
         if (baseUrl.IsNullOrEmpty())
             throw new ArgumentException("Base URL must not be null or empty", nameof(baseUrl));
@@ -412,7 +412,7 @@ public static class Client
             baseUrl.TrimEnd('/'),
             defaultHeaders: DefaultRestHeaders,
             useSystemJson: true,
-            retryPolicy: new RestRetryPolicy()
+            retryPolicy: retryPolicy ?? new RestRetryPolicy()
         );
     }
 
