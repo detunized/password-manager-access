@@ -46,7 +46,8 @@ namespace PasswordManagerAccess.Common
         // On other error
         public bool HasError => Error != null;
 
-        public bool IsNetworkError => HasError && Error is HttpRequestException;
+        // HttpClient reports its timeout as a cancellation that the caller did not request
+        public bool IsNetworkError => Error is HttpRequestException or OperationCanceledException { InnerException: TimeoutException };
     }
 
     // Adds original content received on top of the response
@@ -295,9 +296,16 @@ namespace PasswordManagerAccess.Common
                 // TODO: Here we're ignoring possible duplicated headers. See if we need to preserve those!
                 allocatedResult.Headers = response.Headers.ToDictionary(x => x.Key, x => x.Value.FirstOrDefault() ?? "");
             }
+            // Connection, DNS, TLS and other transport failures
             catch (HttpRequestException e)
             {
                 allocatedResult.Error = e;
+            }
+            // HttpClient.Timeout surfaces as a cancellation that the caller didn't request
+            catch (OperationCanceledException e) when (e.InnerException is TimeoutException && !cancellationToken.IsCancellationRequested)
+            {
+                allocatedResult.Error = e;
+                allocatedResult.Cookies = [];
             }
             finally
             {

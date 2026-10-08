@@ -17,8 +17,7 @@ internal sealed class RestRetryPolicy
 
     public static TimeSpan? GetRetryDelay(RestResponse response, int retries, TimeSpan totalDelay)
     {
-        var isTimeout = response.Error is OperationCanceledException { InnerException: TimeoutException };
-        if (retries >= MaxRetries || (!response.IsNetworkError && !isTimeout && !IsTransientStatus(response.StatusCode)))
+        if (retries >= MaxRetries || (!response.IsNetworkError && !IsTransientStatus(response.StatusCode)))
             return null;
 
         // Double the delay before each retry:

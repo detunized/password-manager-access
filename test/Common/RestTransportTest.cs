@@ -102,9 +102,10 @@ public class RestTransportTest
         var rest = new RestClient(transport);
 
         // Act
-        await Should.ThrowAsync<OperationCanceledException>(() => rest.GetAsync(Url, cts.Token));
+        var response = await rest.GetAsync(Url, cts.Token);
 
         // Assert
+        response.IsNetworkError.ShouldBeTrue();
         cts.IsCancellationRequested.ShouldBeFalse();
         content.Disposed.ShouldBeTrue();
     }

@@ -47,13 +47,15 @@ public partial class ClientTest
         flow.RequestCount.ShouldBe(1);
     }
 
-    [Fact]
-    public async Task DownloadVault_keeps_auth_on_refresh_network_error()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DownloadVault_keeps_auth_on_refresh_network_error(bool timeout)
     {
         // Arrange
         var storage = MakeStorage();
         var originalAuth = storage.Values["auth"];
-        var error = new HttpRequestException("Network unavailable");
+        Exception error = timeout ? new TaskCanceledException("Timed out", new TimeoutException()) : new HttpRequestException("Network unavailable");
         var flow = new RestFlow { UseSystemJson = true }.Get("{}", HttpStatusCode.Unauthorized);
         for (var i = 0; i < 4; i++)
             flow.Post(error);

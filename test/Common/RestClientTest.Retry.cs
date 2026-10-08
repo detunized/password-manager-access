@@ -96,7 +96,7 @@ public partial class RestClientTest
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Timeout_propagates_when_retries_are_disabled_or_exhausted(bool retriesEnabled)
+    public async Task Timeout_returns_network_error_when_retries_are_disabled_or_exhausted(bool retriesEnabled)
     {
         // Arrange
         var calls = 0;
@@ -114,11 +114,12 @@ public partial class RestClientTest
         var rest = new RestClient(transport, retryPolicy: retriesEnabled ? MakePolicy(delays) : null);
 
         // Act
-        var exception = await Record.ExceptionAsync(async () => await rest.GetAsync(RetryUrl, DefaultCt));
+        var response = await rest.GetAsync(RetryUrl, DefaultCt);
 
         // Assert
-        exception.ShouldBeAssignableTo<OperationCanceledException>();
-        exception!.InnerException.ShouldBeOfType<TimeoutException>();
+        response.IsNetworkError.ShouldBeTrue();
+        response.Error.ShouldBeAssignableTo<OperationCanceledException>();
+        response.Error.InnerException.ShouldBeOfType<TimeoutException>();
         calls.ShouldBe(retriesEnabled ? 4 : 1);
         delays.Count.ShouldBe(retriesEnabled ? 3 : 0);
     }

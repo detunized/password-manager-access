@@ -590,31 +590,21 @@ internal partial class RestClient
                 foreach (var (name, values) in content.Headers)
                     attemptContent.Headers.TryAddWithoutValidation(name, values);
 
-            TimeSpan? delay;
-            try
-            {
-                var response = await MakeRequestOnceAsync<TResponse, TContent>(
-                        endpoint,
-                        method,
-                        attemptContent,
-                        headers,
-                        cookies,
-                        maxRedirects,
-                        allocatedResult,
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
+            var response = await MakeRequestOnceAsync<TResponse, TContent>(
+                    endpoint,
+                    method,
+                    attemptContent,
+                    headers,
+                    cookies,
+                    maxRedirects,
+                    allocatedResult,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
 
-                delay = RestRetryPolicy.GetRetryDelay(response, retries, totalDelay);
-                if (delay == null)
-                    return response;
-            }
-            catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
-            {
-                delay = RestRetryPolicy.GetRetryDelay(new RestResponse { Error = e }, retries, totalDelay);
-                if (delay == null)
-                    throw;
-            }
+            var delay = RestRetryPolicy.GetRetryDelay(response, retries, totalDelay);
+            if (delay == null)
+                return response;
 
             await RetryPolicy.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
             totalDelay += delay.Value;

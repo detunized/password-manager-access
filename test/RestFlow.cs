@@ -299,6 +299,9 @@ namespace PasswordManagerAccess.Test
             CancellationToken cancellationToken
         )
         {
+            // Match RestTransport, which never sends a request with a canceled token
+            cancellationToken.ThrowIfCancellationRequested();
+
             // TODO: Implement this properly
             MakeRequest(uri, method, content, headers, cookies, maxRedirectCount, allocatedResult);
         }
