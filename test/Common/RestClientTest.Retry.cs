@@ -65,6 +65,91 @@ public partial class RestClientTest
         calls.ShouldBe(2);
     }
 
+    [Fact]
+    public async Task Retries_HTTP_timeout()
+    {
+        // Arrange
+        var calls = 0;
+        var delays = new List<TimeSpan>();
+        var handler = new RestMessageHandler(
+            async (_, token) =>
+            {
+                if (++calls == 1)
+                    await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return Response(HttpStatusCode.OK, "{}");
+            }
+        );
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(100) };
+        using var transport = new RestTransport(http);
+        var rest = new RestClient(transport, retryPolicy: MakePolicy(delays));
+
+        // Act
+        var response = await rest.GetAsync<object>(RetryUrl, DefaultCt).WaitAsync(TimeSpan.FromSeconds(10), DefaultCt);
+
+        // Assert
+        response.IsSuccessful.ShouldBeTrue();
+        response.Error.ShouldBeNull();
+        calls.ShouldBe(2);
+        delays.ShouldBe([TimeSpan.FromMilliseconds(500)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Timeout_propagates_when_retries_are_disabled_or_exhausted(bool retriesEnabled)
+    {
+        // Arrange
+        var calls = 0;
+        var delays = new List<TimeSpan>();
+        var handler = new RestMessageHandler(
+            async (_, token) =>
+            {
+                calls++;
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+                return Response(HttpStatusCode.OK, "{}");
+            }
+        );
+        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(100) };
+        using var transport = new RestTransport(http);
+        var rest = new RestClient(transport, retryPolicy: retriesEnabled ? MakePolicy(delays) : null);
+
+        // Act
+        var exception = await Record.ExceptionAsync(async () => await rest.GetAsync(RetryUrl, DefaultCt));
+
+        // Assert
+        exception.ShouldBeAssignableTo<OperationCanceledException>();
+        exception!.InnerException.ShouldBeOfType<TimeoutException>();
+        calls.ShouldBe(retriesEnabled ? 4 : 1);
+        delays.Count.ShouldBe(retriesEnabled ? 3 : 0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Does_not_retry_cancellation_during_send(bool timeoutShaped)
+    {
+        // Arrange
+        using var cts = new CancellationTokenSource();
+        var calls = 0;
+        var delays = new List<TimeSpan>();
+        using var transport = new RestTransport(
+            async (_, _) =>
+            {
+                calls++;
+                await cts.CancelAsync();
+                throw new OperationCanceledException("Canceled", timeoutShaped ? new TimeoutException() : null, cts.Token);
+            }
+        );
+        var rest = new RestClient(transport, retryPolicy: MakePolicy(delays));
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(() => rest.GetAsync(RetryUrl, cts.Token));
+
+        // Assert
+        calls.ShouldBe(1);
+        delays.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -131,6 +216,7 @@ public partial class RestClientTest
     [InlineData(HttpStatusCode.Forbidden)]
     [InlineData(HttpStatusCode.NotFound)]
     [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.RequestTimeout)]
     public async Task Does_not_retry_other_HTTP_errors(HttpStatusCode status)
     {
         // Arrange
@@ -192,6 +278,25 @@ public partial class RestClientTest
     }
 
     [Fact]
+    public async Task Stops_when_combined_retry_waits_exceed_budget()
+    {
+        // Arrange
+        var delays = new List<TimeSpan>();
+        var flow = new RestFlow()
+            .Get("unavailable", HttpStatusCode.ServiceUnavailable, headers: new() { ["Retry-After"] = "20" })
+            .Get("unavailable", HttpStatusCode.ServiceUnavailable, headers: new() { ["Retry-After"] = "20" });
+        var rest = new RestClient(flow, retryPolicy: MakePolicy(delays));
+
+        // Act
+        var response = await rest.GetAsync(RetryUrl, DefaultCt);
+
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        flow.RequestCount.ShouldBe(2);
+        delays.ShouldBe([TimeSpan.FromSeconds(20)]);
+    }
+
+    [Fact]
     public async Task Returns_response_instead_of_retrying_before_long_Retry_After()
     {
         // Arrange
@@ -218,7 +323,7 @@ public partial class RestClientTest
     }
 
     [Fact]
-    public async Task Replays_explicitly_safe_POST_body()
+    public async Task Replays_POST_body()
     {
         // Arrange
         var bodies = new List<string>();
@@ -233,7 +338,7 @@ public partial class RestClientTest
                 return Response(bodies.Count == 1 ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK, "{}");
             }
         );
-        var policy = new RestRetryPolicy((method, _) => method == HttpMethod.Post) { Delay = (_, _) => Task.CompletedTask };
+        var policy = new RestRetryPolicy() { Delay = (_, _) => Task.CompletedTask };
         var rest = new RestClient(transport, retryPolicy: policy);
 
         // Act
@@ -245,28 +350,6 @@ public partial class RestClientTest
         bodies[0].ShouldBe(bodies[1]);
         bodies[0].ShouldContain("test@example.com");
         contentTypes.ShouldBe(["application/json; charset=utf-8", "application/json; charset=utf-8"]);
-    }
-
-    [Fact]
-    public async Task Does_not_retry_POST_when_policy_only_allows_GET()
-    {
-        // Arrange
-        var calls = 0;
-        using var transport = new RestTransport(
-            (_, _) =>
-            {
-                calls++;
-                return Task.FromResult(Response(HttpStatusCode.ServiceUnavailable, "unavailable"));
-            }
-        );
-        var rest = new RestClient(transport, retryPolicy: MakePolicy([]));
-
-        // Act
-        var response = await rest.PostJsonAsync(RetryUrl, DefaultCt);
-
-        // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
-        calls.ShouldBe(1);
     }
 
     [Fact]
@@ -283,7 +366,7 @@ public partial class RestClientTest
                 return Task.FromResult(Response(HttpStatusCode.ServiceUnavailable, "unavailable"));
             }
         );
-        var policy = new RestRetryPolicy((_, _) => true)
+        var policy = new RestRetryPolicy()
         {
             Delay = async (_, token) =>
             {
@@ -313,7 +396,7 @@ public partial class RestClientTest
     private static HttpResponseMessage Response(HttpStatusCode status, string content) => new(status) { Content = new StringContent(content) };
 
     private static RestRetryPolicy MakePolicy(List<TimeSpan> delays) =>
-        new((method, _) => method == HttpMethod.Get)
+        new()
         {
             Delay = (delay, _) =>
             {

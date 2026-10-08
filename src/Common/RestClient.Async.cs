@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Net.Http;
 using System.Text;
 using System.Threading;
@@ -565,8 +564,7 @@ internal partial class RestClient
     )
         where TResponse : RestResponse<TContent>, new()
     {
-        var canRetry = RetryPolicy?.CanRetryRequest(method, MakeAbsoluteUri(endpoint)) == true;
-        if (!canRetry)
+        if (RetryPolicy == null)
             return await MakeRequestOnceAsync<TResponse, TContent>(
                     endpoint,
                     method,
@@ -580,7 +578,7 @@ internal partial class RestClient
                 .ConfigureAwait(false);
 
         using var ownedContent = content;
-        var timer = Stopwatch.StartNew();
+        var totalDelay = TimeSpan.Zero;
         var contentBytes = content == null ? null : await content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
 
         for (var retries = 0; ; retries++)
@@ -592,23 +590,34 @@ internal partial class RestClient
                 foreach (var (name, values) in content.Headers)
                     attemptContent.Headers.TryAddWithoutValidation(name, values);
 
-            var response = await MakeRequestOnceAsync<TResponse, TContent>(
-                    endpoint,
-                    method,
-                    attemptContent,
-                    headers,
-                    cookies,
-                    maxRedirects,
-                    allocatedResult,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            TimeSpan? delay;
+            try
+            {
+                var response = await MakeRequestOnceAsync<TResponse, TContent>(
+                        endpoint,
+                        method,
+                        attemptContent,
+                        headers,
+                        cookies,
+                        maxRedirects,
+                        allocatedResult,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
 
-            var delay = RestRetryPolicy.GetRetryDelay(response, retries, timer.Elapsed);
-            if (delay == null)
-                return response;
+                delay = RestRetryPolicy.GetRetryDelay(response, retries, totalDelay);
+                if (delay == null)
+                    return response;
+            }
+            catch (OperationCanceledException e) when (!cancellationToken.IsCancellationRequested)
+            {
+                delay = RestRetryPolicy.GetRetryDelay(new RestResponse { Error = e }, retries, totalDelay);
+                if (delay == null)
+                    throw;
+            }
 
             await RetryPolicy.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
+            totalDelay += delay.Value;
             cancellationToken.ThrowIfCancellationRequested();
 
             // Never carry a failed response's error, status, or content into the next attempt.

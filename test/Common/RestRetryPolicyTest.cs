@@ -31,12 +31,27 @@ public class RestRetryPolicyTest
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Only_retries_cancellation_errors_caused_by_timeout(bool timeout)
+    {
+        // Arrange
+        var response = new RestResponse { Error = new OperationCanceledException("Canceled", timeout ? new TimeoutException() : null) };
+
+        // Act
+        var delay = RestRetryPolicy.GetRetryDelay(response, 0, TimeSpan.Zero);
+
+        // Assert
+        delay.ShouldBe(timeout ? TimeSpan.FromMilliseconds(500) : null);
+    }
+
+    [Theory]
     [InlineData("0", 0, 500)]
     [InlineData("5", 0, 5000)]
     [InlineData("30", 0, 30000)]
     [InlineData("31", 0, null)]
     [InlineData("5", 26000, null)]
-    public void Uses_longer_Retry_After_if_it_fits_time_budget(string retryAfter, int elapsedMilliseconds, int? milliseconds)
+    public void Uses_longer_Retry_After_if_it_fits_time_budget(string retryAfter, int totalDelayMilliseconds, int? milliseconds)
     {
         // Arrange
         var response = new RestResponse
@@ -46,7 +61,7 @@ public class RestRetryPolicyTest
         };
 
         // Act
-        var delay = RestRetryPolicy.GetRetryDelay(response, 0, TimeSpan.FromMilliseconds(elapsedMilliseconds));
+        var delay = RestRetryPolicy.GetRetryDelay(response, 0, TimeSpan.FromMilliseconds(totalDelayMilliseconds));
 
         // Assert
         delay.ShouldBe(milliseconds.HasValue ? TimeSpan.FromMilliseconds(milliseconds.Value) : null);
@@ -56,13 +71,13 @@ public class RestRetryPolicyTest
     [InlineData(29500, 500)]
     [InlineData(29501, null)]
     [InlineData(30000, null)]
-    public void Only_retries_if_delay_fits_remaining_time_budget(int elapsedMilliseconds, int? delayMilliseconds)
+    public void Only_retries_if_delay_fits_remaining_time_budget(int totalDelayMilliseconds, int? delayMilliseconds)
     {
         // Arrange
         var response = new RestResponse { StatusCode = HttpStatusCode.ServiceUnavailable };
 
         // Act
-        var delay = RestRetryPolicy.GetRetryDelay(response, 0, TimeSpan.FromMilliseconds(elapsedMilliseconds));
+        var delay = RestRetryPolicy.GetRetryDelay(response, 0, TimeSpan.FromMilliseconds(totalDelayMilliseconds));
 
         // Assert
         delay.ShouldBe(delayMilliseconds.HasValue ? TimeSpan.FromMilliseconds(delayMilliseconds.Value) : null);

@@ -5,23 +5,20 @@
 
 using System;
 using System.Net;
-using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace PasswordManagerAccess.Common;
 
-// Requests must explicitly opt in to replay; an HTTP method alone is not enough for POSTs.
-internal sealed class RestRetryPolicy(Func<HttpMethod, Uri, bool> canRetryRequest)
+internal sealed class RestRetryPolicy
 {
     public Func<TimeSpan, CancellationToken, Task> Delay { get; internal init; } = Task.Delay;
 
-    public bool CanRetryRequest(HttpMethod method, Uri uri) => canRetryRequest(method, uri);
-
-    public static TimeSpan? GetRetryDelay(RestResponse response, int retries, TimeSpan elapsed)
+    public static TimeSpan? GetRetryDelay(RestResponse response, int retries, TimeSpan totalDelay)
     {
-        if (retries >= MaxRetries || (!response.IsNetworkError && !IsTransientStatus(response.StatusCode)))
+        var isTimeout = response.Error is OperationCanceledException { InnerException: TimeoutException };
+        if (retries >= MaxRetries || (!response.IsNetworkError && !isTimeout && !IsTransientStatus(response.StatusCode)))
             return null;
 
         // Double the delay before each retry:
@@ -34,7 +31,7 @@ internal sealed class RestRetryPolicy(Func<HttpMethod, Uri, bool> canRetryReques
             delay = retryAfter.Value;
 
         // A long Retry-After must not cause an early retry or an unbounded login wait.
-        return delay <= RetryBudget - elapsed ? delay : null;
+        return delay <= RetryBudget - totalDelay ? delay : null;
     }
 
     public static bool IsTransientStatus(HttpStatusCode status) =>

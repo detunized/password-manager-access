@@ -17,6 +17,7 @@ namespace PasswordManagerAccess.Test
     {
         public bool UseSystemJson { get; init; }
         public bool Disposed { get; private set; }
+        public int RequestCount { get; private set; }
 
         public class ResponseContent
         {
@@ -351,12 +352,11 @@ namespace PasswordManagerAccess.Test
             RestResponse<TContent> allocatedResult
         )
         {
-            if (_currentIndex >= _responses.Count)
+            if (RequestCount >= _responses.Count)
                 Assert.Fail($"Too many requests, there's no response available for {method} to '{uri}'");
 
-            var r = _responses[_currentIndex++];
+            var r = _responses[RequestCount++];
             var e = r.Expected;
-            string ErrorMessage(string text) => $"{text} for request at index {_currentIndex - 1} to '{uri}'";
 
             Assert.True(e.Method == method, ErrorMessage($"Expected {e.Method}, got {method}"));
 
@@ -420,11 +420,18 @@ namespace PasswordManagerAccess.Test
                 default:
                     throw new ArgumentException($"Unsupported content type {typeof(TContent)}");
             }
+
+            return;
+
+            // ---
+
+            string ErrorMessage(string text) => $"{text} for request at index {RequestCount - 1} to '{uri}'";
         }
 
         //
         // IDisposable implementation
         //
+
         public new void Dispose()
         {
             Disposed = true;
@@ -436,7 +443,6 @@ namespace PasswordManagerAccess.Test
 
         private const string NoResponseUrl = null;
 
-        private int _currentIndex;
         private readonly List<Response> _responses = [];
 
         private readonly object _requestLock = new();
