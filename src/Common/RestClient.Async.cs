@@ -564,7 +564,7 @@ internal partial class RestClient
     )
         where TResponse : RestResponse<TContent>, new()
     {
-        if (RetryPolicy == null)
+        if (!RetryTransientFailures)
             return await MakeRequestOnceAsync<TResponse, TContent>(
                     endpoint,
                     method,
@@ -606,7 +606,7 @@ internal partial class RestClient
             if (delay == null)
                 return response;
 
-            await RetryPolicy.Delay(delay.Value, cancellationToken).ConfigureAwait(false);
+            await Transport.DelayAsync(delay.Value, cancellationToken).ConfigureAwait(false);
             totalDelay += delay.Value;
             cancellationToken.ThrowIfCancellationRequested();
 

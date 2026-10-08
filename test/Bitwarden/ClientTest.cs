@@ -50,7 +50,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
             var rest = Client.MakeRestClient("https://base.url", new RestFlow());
 
             // Assert
-            rest.RetryPolicy.ShouldNotBeNull();
+            rest.RetryTransientFailures.ShouldBeTrue();
         }
 
         [Fact]

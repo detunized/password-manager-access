@@ -19,6 +19,9 @@ namespace PasswordManagerAccess.Test
         public bool Disposed { get; private set; }
         public int RequestCount { get; private set; }
 
+        // Retry backoff waits requested from the transport, which returns without waiting
+        public List<TimeSpan> Delays { get; } = [];
+
         public class ResponseContent
         {
             public readonly bool IsBinary;
@@ -304,6 +307,12 @@ namespace PasswordManagerAccess.Test
 
             // TODO: Implement this properly
             MakeRequest(uri, method, content, headers, cookies, maxRedirectCount, allocatedResult);
+        }
+
+        public Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+        {
+            Delays.Add(delay);
+            return Task.CompletedTask;
         }
 
         //

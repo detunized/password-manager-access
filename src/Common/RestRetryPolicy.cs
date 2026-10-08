@@ -6,15 +6,11 @@
 using System;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace PasswordManagerAccess.Common;
 
-internal sealed class RestRetryPolicy
+internal static class RestRetryPolicy
 {
-    public Func<TimeSpan, CancellationToken, Task> Delay { get; internal init; } = Task.Delay;
-
     public static TimeSpan? GetRetryDelay(RestResponse response, int retries, TimeSpan totalDelay)
     {
         if (retries >= MaxRetries || (!response.IsNetworkError && !IsTransientStatus(response.StatusCode)))

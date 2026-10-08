@@ -59,7 +59,7 @@ public partial class ClientTest
         var flow = new RestFlow { UseSystemJson = true }.Get("{}", HttpStatusCode.Unauthorized);
         for (var i = 0; i < 4; i++)
             flow.Post(error);
-        var session = MakeRetrySession(MakeRest(flow), storage);
+        var session = MakeRetrySession(Client.MakeRestClient(BaseUrl, flow), storage);
 
         // Act
         var exception = await Should.ThrowAsync<NetworkErrorException>(() => Client.DownloadVault(session, DefaultCt));
@@ -81,7 +81,8 @@ public partial class ClientTest
         var storage = MakeStorage();
         var originalAuth = storage.Values["auth"];
         var session = MakeRetrySession(
-            MakeRest(
+            Client.MakeRestClient(
+                BaseUrl,
                 new RestFlow { UseSystemJson = true }
                     .Get("{}", HttpStatusCode.Unauthorized)
                     .Post(body, status)
@@ -106,7 +107,8 @@ public partial class ClientTest
         // Arrange
         var storage = MakeStorage();
         var session = MakeRetrySession(
-            MakeRest(
+            Client.MakeRestClient(
+                BaseUrl,
                 new RestFlow { UseSystemJson = true }
                     .Get("{}", HttpStatusCode.Unauthorized)
                     .Post(body, status)
@@ -138,7 +140,7 @@ public partial class ClientTest
             .ExpectContent("grant_type=refresh_token", "refresh_token=refresh-token")
             .Get(MakeVaultJson())
             .ExpectHeader("Authorization", "Bearer access-token");
-        var session = MakeRetrySession(MakeRest(flow), storage);
+        var session = MakeRetrySession(Client.MakeRestClient(BaseUrl, flow), storage);
 
         // Act
         await Should.ThrowAsync<TemporaryServerErrorException>(() => Client.DownloadVault(session, DefaultCt));
@@ -155,8 +157,6 @@ public partial class ClientTest
     //
     // Helpers
     //
-
-    private static RestClient MakeRest(RestFlow flow) => Client.MakeRestClient(BaseUrl, flow, NoDelayRetryPolicy);
 
     private static MemoryStorage MakeStorage(bool expired = false) =>
         new(
@@ -218,7 +218,6 @@ public partial class ClientTest
     // Data
     //
 
-    private static readonly RestRetryPolicy NoDelayRetryPolicy = new() { Delay = (_, _) => Task.CompletedTask };
     private const string Email = "test@example.com";
     private const string Password = "test-master-password";
     private const string TokenJson =

@@ -402,18 +402,12 @@ public static class Client
         );
     }
 
-    internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport, RestRetryPolicy? retryPolicy = null)
+    internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport)
     {
         if (baseUrl.IsNullOrEmpty())
             throw new ArgumentException("Base URL must not be null or empty", nameof(baseUrl));
 
-        return new RestClient(
-            transport,
-            baseUrl.TrimEnd('/'),
-            defaultHeaders: DefaultRestHeaders,
-            useSystemJson: true,
-            retryPolicy: retryPolicy ?? new RestRetryPolicy()
-        );
+        return new RestClient(transport, baseUrl.TrimEnd('/'), defaultHeaders: DefaultRestHeaders, useSystemJson: true, retryTransientFailures: true);
     }
 
     //

@@ -103,6 +103,9 @@ namespace PasswordManagerAccess.Common
             RestResponse<TContent> allocatedResult,
             CancellationToken cancellationToken
         );
+
+        // Retry backoff waits go through the transport, so tests can skip them
+        Task DelayAsync(TimeSpan delay, CancellationToken cancellationToken) => Task.Delay(delay, cancellationToken);
     }
 
     //
@@ -478,8 +481,8 @@ namespace PasswordManagerAccess.Common
         public readonly ISimpleLogger Logger;
         public readonly bool UseSystemJson;
 
-        // Synchronous requests do not support retries; RetryPolicy applies only to async requests.
-        public readonly RestRetryPolicy RetryPolicy;
+        // Synchronous requests do not support retries; this applies only to async requests.
+        public readonly bool RetryTransientFailures;
 
         // Mutable state behind r/o properties
         private readonly Dictionary<string, string> _defaultHeaders;
@@ -493,7 +496,7 @@ namespace PasswordManagerAccess.Common
             ReadOnlyHttpHeaders defaultCookies = null,
             ISimpleLogger logger = null,
             bool useSystemJson = false,
-            RestRetryPolicy retryPolicy = null
+            bool retryTransientFailures = false
         )
         {
             Transport = transport;
@@ -501,7 +504,7 @@ namespace PasswordManagerAccess.Common
             Signer = signer ?? new UnitRequestSigner();
             Logger = logger;
             UseSystemJson = useSystemJson;
-            RetryPolicy = retryPolicy;
+            RetryTransientFailures = retryTransientFailures;
 
             // We need a copy to make sure the caller doesn't mutate the original headers
             _defaultHeaders = defaultHeaders?.Count > 0 ? new Dictionary<string, string>(defaultHeaders) : [];
@@ -787,7 +790,7 @@ namespace PasswordManagerAccess.Common
             return response;
         }
 
-        // Synchronous requests do not support retries; RetryPolicy applies only to async requests.
+        // Synchronous requests do not support retries; RetryTransientFailures applies only to async requests.
         private TResponse MakeRequest<TResponse, TContent>(
             string endpoint,
             HttpMethod method,
