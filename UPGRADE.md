@@ -1,22 +1,13 @@
 # Upgrade notes
 
-## Next release
+## To 35.6.0
 
-### Bitwarden
+Backwards compatible. Behavior changes:
 
-All requests, including token exchanges, now retry HTTP 502/503/504, HTTP 429, network errors,
-and HTTP timeouts up to three times, with 0.5/1/2-second backoff. Caller cancellation stops
-immediately. Retry waits have a combined 30-second budget, excluding time spent on HTTP
-requests. Retry-After is honored when it fits that budget; longer waits return the failure to
-the caller. Each request keeps its existing HTTP timeout, so the total operation can take longer.
-
-### Common
-
-Async requests in all modules now pass the cancellation token to HTTP. Canceling interrupts a
-request in flight, and a request made with an already canceled token is not sent. An HTTP
-timeout no longer escapes as `TaskCanceledException`; modules report it like other network
-failures, usually as `NetworkErrorException`. Code that treated an `OperationCanceledException`
-without a canceled token as a timeout should handle `NetworkErrorException` instead.
+- Bitwarden: temporary server failures throw `TemporaryServerErrorException` (a `BaseException`)
+  instead of `InternalErrorException`, after a few retries.
+- Bitwarden, 1Password, LastPass, NordPass, ProtonPass: timeouts throw an error, usually
+  `NetworkErrorException`, instead of `TaskCanceledException`.
 
 ## To 35.5.0
 

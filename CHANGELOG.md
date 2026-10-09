@@ -1,17 +1,12 @@
 # Changelog
 
-## Next release
-  - Common: async requests now honor the cancellation token while sending and reading the response;
-    a canceled token stops a request before it is sent
-  - Common: an HTTP timeout on an async request is now reported as a network error instead of
-    escaping as `TaskCanceledException`
-  - Common: added `TemporaryServerErrorException` for temporary server failures
-  - Common: fixed a crash when a response sets cookies with the same name for different paths
-  - Bitwarden: requests are now retried on HTTP 502/503/504, HTTP 429, network errors and HTTP
-    timeouts; temporary failures throw `TemporaryServerErrorException` instead of
-    `InternalErrorException` (see UPGRADE.md)
-  - Bitwarden: keep the existing refresh token when a successful token refresh does not return
-    a replacement, so future token refreshes remain possible
+## 35.6.0
+  - Bitwarden: temporary server failures and network errors are retried, so a brief outage no longer
+    breaks the login (see UPGRADE.md)
+  - Bitwarden: a temporary token refresh failure no longer discards the stored login
+  - Bitwarden: fixed token refresh after the server doesn't return a new refresh token
+  - Bitwarden, 1Password, LastPass, NordPass, ProtonPass: canceling now stops a request in progress
+  - All modules: fixed a crash on duplicate cookie names
 
 ## 35.5.3
   - Duo: fixed LastPass and 1Password logins when Duo shows the traditional prompt to a Web SDK v4
