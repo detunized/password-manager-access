@@ -1,6 +1,9 @@
 # Upgrade notes
 
-## Next release
+## To 35.7.0
+
+Public API signatures are unchanged. The retry and exception behavior changes below apply to
+LastPass, 1Password, NordPass and ProtonPass.
 
 ### Automatic retries
 
@@ -8,12 +11,20 @@ LastPass, 1Password, NordPass and ProtonPass now retry network errors and HTTP 4
 and 504 responses up to three times, with delays of 0.5, 1 and 2 seconds. `Retry-After` can
 extend these delays, within a 30 second total wait budget per request. Cancellation stops
 retry waits.
-After retries are exhausted, these HTTP statuses throw `TemporaryServerErrorException` (a
+
+When retrying stops, these HTTP statuses throw `TemporaryServerErrorException` (a
 `BaseException`) instead of `InternalErrorException`. Network failures throw
 `NetworkErrorException`. Invalid credentials and other HTTP statuses are not retried.
 
+If your application catches `InternalErrorException` specifically for temporary HTTP failures,
+handle `TemporaryServerErrorException` too. An existing catch for `BaseException` covers both.
+
+### 1Password
+
 1Password's SRP steps now report failures through the same error mapper as other requests,
 instead of a generic `InternalErrorException`.
+
+### NordPass
 
 NordPass preserves saved authentication when an access token is rejected and refresh fails
 temporarily. A rejected refresh token still clears saved authentication and requires a new

@@ -1,6 +1,6 @@
 # Changelog
 
-## Next release
+## 35.7.0
   - ProtonPass: temporary server failures and network errors are retried during login, token refresh
     and vault access (see UPGRADE.md)
   - NordPass: temporary server failures and network errors are retried during login, token refresh
