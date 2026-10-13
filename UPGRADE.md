@@ -1,5 +1,14 @@
 # Upgrade notes
 
+## Next release
+
+LastPass now retries network errors and HTTP 429, 502, 503 and 504 responses up to three times,
+with delays of 0.5, 1 and 2 seconds. `Retry-After` can extend these delays, within a 30 second
+total wait budget per request. Cancellation stops retry waits.
+After retries are exhausted, these HTTP statuses throw `TemporaryServerErrorException` (a
+`BaseException`) instead of `InternalErrorException`. Network failures still throw
+`NetworkErrorException`. Invalid credentials and other HTTP statuses are not retried.
+
 ## To 35.6.0
 
 Backwards compatible. Behavior changes:

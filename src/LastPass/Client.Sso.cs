@@ -14,7 +14,7 @@ internal static partial class Client
 {
     public static async Task<bool> IsSsoAccount(string username, IRestTransport transport, CancellationToken cancellationToken)
     {
-        var rest = new RestClient(transport, "https://lastpass.com", useSystemJson: true);
+        var rest = new RestClient(transport, "https://lastpass.com", useSystemJson: true, retryTransientFailures: true);
         var loginInfo = await GetLoginInfo(username, rest, cancellationToken).ConfigureAwait(false);
         return loginInfo.LoginType != Model.LoginType.Regular;
     }
@@ -64,7 +64,7 @@ internal static partial class Client
             throw new InternalErrorException("Expected a valid authority");
 
         // We need a special rest client that is not tied to LastPass
-        var noBaseRest = new RestClient(rest.Transport, useSystemJson: true);
+        var noBaseRest = new RestClient(rest.Transport, useSystemJson: true, retryTransientFailures: true);
 
         // 1. Get the OIDC configuration
         var oidcConfig = await GetAndValidateOpenIdConnectConfig(ssoInfo.OpenIdConnectAuthority, noBaseRest, cancellationToken).ConfigureAwait(false);

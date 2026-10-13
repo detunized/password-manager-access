@@ -103,7 +103,7 @@ namespace PasswordManagerAccess.LastPass
             CancellationToken cancellationToken
         )
         {
-            var rest = new RestClient(transport, "https://lastpass.com", logger: logger, useSystemJson: true);
+            var rest = new RestClient(transport, "https://lastpass.com", logger: logger, useSystemJson: true, retryTransientFailures: true);
             var extraParameters = new Dictionary<string, object>();
 
             // 1. Check if we need to do SSO login
@@ -163,7 +163,7 @@ namespace PasswordManagerAccess.LastPass
                         throw new InternalErrorException("Trying to change server too many times");
 
                     // Change the server and retry
-                    rest = new RestClient(transport, "https://" + server);
+                    rest = new RestClient(transport, "https://" + server, retryTransientFailures: true);
                     changedServer = true;
                     continue;
                 }
@@ -629,7 +629,7 @@ namespace PasswordManagerAccess.LastPass
             // 3. Since LastPass is special we have to jump through some hoops to get this finalized
             //    Even though Duo already returned us the code, we need to poll LastPass to get a
             //    custom one-time token to submit it with the login request later.
-            var lmiRest = new RestClient(rest.Transport, "https://lastpass.com/lmiapi/duo");
+            var lmiRest = new RestClient(rest.Transport, "https://lastpass.com/lmiapi/duo", retryTransientFailures: true);
             var response = await lmiRest
                 .PostJsonAsync<Model.DuoStatus>(
                     "status",
@@ -890,10 +890,13 @@ namespace PasswordManagerAccess.LastPass
         // Private
         //
 
-        private static Exception MakeError(RestResponse response)
+        internal static Exception MakeError(RestResponse response)
         {
             if (response.IsNetworkError)
                 return new NetworkErrorException("Network error has occurred", response.Error);
+
+            if (RestRetryPolicy.IsTransientStatus(response.StatusCode))
+                return new TemporaryServerErrorException(response.StatusCode, RestRetryPolicy.GetRetryAfter(response, DateTimeOffset.UtcNow));
 
             if (response.IsHttpOk)
                 return new InternalErrorException($"HTTP request to '{response.RequestUri}' failed", response.Error);

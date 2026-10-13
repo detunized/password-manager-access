@@ -17,7 +17,7 @@ using Xunit;
 
 namespace PasswordManagerAccess.Test.LastPass
 {
-    public class ClientTest : TestBase
+    public partial class ClientTest : TestBase
     {
         // The general idea is to test as high level as possible even though it might get tedious.
         // This ensures that if/when the implementation changes we still get the same behavior.
@@ -1705,7 +1705,7 @@ namespace PasswordManagerAccess.Test.LastPass
             }
             """;
 
-        private const string LmiapiDuoResponse = """
+        internal const string LmiapiDuoResponse = """
             {
                 "status": "allowed",
                 "oneTimeToken": "duo_one_time_token"

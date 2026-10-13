@@ -1,5 +1,9 @@
 # Changelog
 
+## Next release
+  - LastPass: temporary server failures and network errors are retried during login and vault
+    access (see UPGRADE.md)
+
 ## 35.6.0
   - Bitwarden: temporary server failures and network errors are retried, so a brief outage no longer
     breaks the login (see UPGRADE.md)
