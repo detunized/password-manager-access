@@ -20,7 +20,7 @@ using Xunit;
 
 namespace PasswordManagerAccess.Test.ProtonPass;
 
-public class ClientTest : TestBase
+public partial class ClientTest : TestBase
 {
     [Fact]
     public async Task LogIn_explicitly_carries_API_cookies_between_authentication_and_vault_requests()
@@ -315,6 +315,8 @@ public class ClientTest : TestBase
         // Assert
         await act.ShouldThrowAsync<BadCredentialsException>();
         storage.Values.ShouldBeEmpty();
+        transport.RequestCount.ShouldBe(4);
+        transport.Delays.ShouldBeEmpty();
     }
 
     [Fact]
@@ -1236,17 +1238,17 @@ public class ClientTest : TestBase
         {
             case "authenticate":
                 storage.Values.Clear();
-                transport.Post(failure).ExpectUrl("/auth/v4/sessions");
+                transport.Post(failure).Post(failure).Post(failure).Post(failure).ExpectUrl("/auth/v4/sessions");
                 break;
             case "refresh":
                 transport.Get(ExpiredToken, HttpStatusCode.Unauthorized).ExpectUrl("/core/v4/keys/salts");
-                transport.Post(failure).ExpectUrl("/auth/v4/refresh");
+                transport.Post(failure).Post(failure).Post(failure).Post(failure).ExpectUrl("/auth/v4/refresh");
                 break;
             case "unlock":
-                Keys(transport, "access").Get(failure).ExpectUrl("/pass/v1/user/srp/info");
+                Keys(transport, "access").Get(failure).Get(failure).Get(failure).Get(failure).ExpectUrl("/pass/v1/user/srp/info");
                 break;
             case "keys":
-                transport.Get(failure).ExpectUrl("/core/v4/keys/salts");
+                transport.Get(failure).Get(failure).Get(failure).Get(failure).ExpectUrl("/core/v4/keys/salts");
                 break;
             default:
                 throw new InvalidOperationException($"Unknown operation: {operation}");
@@ -1258,6 +1260,7 @@ public class ClientTest : TestBase
         // Assert
         var error = await act.ShouldThrowAsync<NetworkErrorException>();
         error.InnerException.ShouldBeSameAs(failure);
+        transport.Delays.ShouldBe([TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2)]);
         if (operation != "authenticate")
             SavedSession(storage).RefreshToken.ShouldBe("refresh");
     }

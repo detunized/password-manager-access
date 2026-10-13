@@ -1,6 +1,8 @@
 # Changelog
 
 ## Next release
+  - ProtonPass: temporary server failures and network errors are retried during login, token refresh
+    and vault access (see UPGRADE.md)
   - NordPass: temporary server failures and network errors are retried during login, token refresh
     and vault access (see UPGRADE.md)
   - NordPass: a rejected access token no longer discards saved authentication before token refresh

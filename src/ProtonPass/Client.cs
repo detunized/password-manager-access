@@ -265,7 +265,7 @@ namespace PasswordManagerAccess.ProtonPass
         )
         {
             // This is our "seed" rest client. Later the default headers are updated, possibly multiple times.
-            var rest = new RestClient(transport, BaseUrl, defaultHeaders: profile.DefaultHeaders, useSystemJson: true);
+            var rest = new RestClient(transport, BaseUrl, defaultHeaders: profile.DefaultHeaders, useSystemJson: true, retryTransientFailures: true);
 
             var step = LoginStep.Authenticate;
 
@@ -1187,6 +1187,9 @@ namespace PasswordManagerAccess.ProtonPass
         {
             if (response.IsNetworkError)
                 return new NetworkErrorException($"Network error during the request to {response.RequestUri}", response.Error);
+
+            if (RestRetryPolicy.IsTransientStatus(response.StatusCode))
+                return new TemporaryServerErrorException(response.StatusCode, RestRetryPolicy.GetRetryAfter(response, DateTimeOffset.UtcNow));
 
             if (!response.IsHttpOk)
             {
