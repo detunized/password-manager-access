@@ -17,7 +17,7 @@ using Crypto = PasswordManagerAccess.NordPass.Crypto;
 
 namespace PasswordManagerAccess.Test.NordPass;
 
-public class ClientTest : TestBase
+public partial class ClientTest : TestBase
 {
     [Fact]
     public void DecryptIdentityX25519KeyPair_returns_x25519_keys()

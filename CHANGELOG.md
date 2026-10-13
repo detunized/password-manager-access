@@ -1,6 +1,9 @@
 # Changelog
 
 ## Next release
+  - NordPass: temporary server failures and network errors are retried during login, token refresh
+    and vault access (see UPGRADE.md)
+  - NordPass: a rejected access token no longer discards saved authentication before token refresh
   - 1Password: temporary server failures and network errors are retried during login and vault
     access, with fresh request signatures on each attempt (see UPGRADE.md)
   - LastPass: temporary server failures and network errors are retried during login and vault

@@ -4,15 +4,19 @@
 
 ### Automatic retries
 
-LastPass and 1Password now retry network errors and HTTP 429, 502, 503 and 504 responses up to
-three times, with delays of 0.5, 1 and 2 seconds. `Retry-After` can extend these delays, within
-a 30 second total wait budget per request. Cancellation stops retry waits.
+LastPass, 1Password and NordPass now retry network errors and HTTP 429, 502, 503 and 504
+responses up to three times, with delays of 0.5, 1 and 2 seconds. `Retry-After` can extend
+these delays, within a 30 second total wait budget per request. Cancellation stops retry waits.
 After retries are exhausted, these HTTP statuses throw `TemporaryServerErrorException` (a
 `BaseException`) instead of `InternalErrorException`. Network failures throw
 `NetworkErrorException`. Invalid credentials and other HTTP statuses are not retried.
 
 1Password's SRP steps now report failures through the same error mapper as other requests,
 instead of a generic `InternalErrorException`.
+
+NordPass preserves saved authentication when an access token is rejected and refresh fails
+temporarily. A rejected refresh token still clears saved authentication and requires a new
+browser login.
 
 ## To 35.6.0
 

@@ -61,7 +61,11 @@ public static class Client
             }
             catch (TokenExpiredException)
             {
-                await ClearAuth().ConfigureAwait(false);
+                // Keep the refresh token until renewal rejects it, so an outage doesn't force a browser login.
+                if (isRefreshTokenValid)
+                    rest.RemoveHeader("Authorization");
+                else
+                    await ClearAuth().ConfigureAwait(false);
             }
         }
 
@@ -324,7 +328,7 @@ public static class Client
     }
 
     internal static RestClient MakeRestClient(IRestTransport transport, string apiBase = DefaultApiBase) =>
-        new(transport, apiBase, defaultHeaders: DefaultHeaders, useSystemJson: true);
+        new(transport, apiBase, defaultHeaders: DefaultHeaders, useSystemJson: true, retryTransientFailures: true);
 
     internal static string GetApiBase(string region) =>
         region switch
@@ -353,6 +357,9 @@ public static class Client
     {
         if (response.IsNetworkError)
             return new NetworkErrorException("Network error", response.Error);
+
+        if (RestRetryPolicy.IsTransientStatus(response.StatusCode))
+            return new TemporaryServerErrorException(response.StatusCode, RestRetryPolicy.GetRetryAfter(response, DateTimeOffset.UtcNow));
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             return new TokenExpiredException();
