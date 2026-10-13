@@ -1,6 +1,8 @@
 # Changelog
 
 ## Next release
+  - 1Password: temporary server failures and network errors are retried during login and vault
+    access, with fresh request signatures on each attempt (see UPGRADE.md)
   - LastPass: temporary server failures and network errors are retried during login and vault
     access (see UPGRADE.md)
 

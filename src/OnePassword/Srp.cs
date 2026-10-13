@@ -74,7 +74,7 @@ internal static class Srp
             .ConfigureAwait(false);
 
         if (!response.IsSuccessful)
-            throw new InternalErrorException($"Request to {response.RequestUri} failed");
+            throw Client.MakeError(response);
 
         return response.Data.B.ToBigInt();
     }
@@ -170,7 +170,7 @@ internal static class Srp
             .ConfigureAwait(false);
 
         if (!confirmKeyResponse.IsSuccessful)
-            throw new InternalErrorException($"Request to {confirmKeyResponse.RequestUri} failed");
+            throw Client.MakeError(confirmKeyResponse);
 
         // TODO: Verify the server hash here. For now, we trust the server.
     }

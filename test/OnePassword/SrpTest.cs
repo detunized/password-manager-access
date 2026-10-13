@@ -1,15 +1,74 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System;
+using System.Net;
 using System.Numerics;
+using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.OnePassword;
+using Shouldly;
 using Xunit;
 
 namespace PasswordManagerAccess.Test.OnePassword;
 
 public class SrpTest
 {
+    [Fact]
+    public async Task ExchangeAForB_reports_temporary_failure()
+    {
+        // Arrange
+        var flow = new RestFlow { UseSystemJson = true }.Post(
+            "unavailable",
+            HttpStatusCode.ServiceUnavailable,
+            headers: new() { ["Retry-After"] = "120" }
+        );
+        var rest = Client.MakeRestClient(flow, "https://my.1password.com/api", TestData.ClientInfo);
+
+        // Act
+        var exception = await Should.ThrowAsync<TemporaryServerErrorException>(
+            () => Srp.ExchangeAForB(BigInteger.One, rest, TestContext.Current.CancellationToken)
+        );
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(120));
+        flow.RequestCount.ShouldBe(1);
+        flow.Delays.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task VerifyKey_reports_temporary_failure()
+    {
+        // Arrange
+        var flow = new RestFlow { UseSystemJson = true }.Post(
+            "unavailable",
+            HttpStatusCode.ServiceUnavailable,
+            headers: new() { ["Retry-After"] = "120" }
+        );
+        var rest = Client.MakeRestClient(flow, "https://my.1password.com/api", TestData.ClientInfo);
+
+        // Act
+        var exception = await Should.ThrowAsync<TemporaryServerErrorException>(
+            () =>
+                Srp.VerifyKey(
+                    TestData.SessionKeyBytes,
+                    TestData.Username,
+                    "key-id",
+                    [],
+                    BigInteger.One,
+                    new BigInteger(2),
+                    rest,
+                    TestContext.Current.CancellationToken
+                )
+        );
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        flow.RequestCount.ShouldBe(1);
+        flow.Delays.ShouldBeEmpty();
+    }
+
     [Theory]
     [InlineData("0", 0)]
     [InlineData("1", 1)]

@@ -403,7 +403,7 @@ namespace PasswordManagerAccess.OnePassword
             if (!sessionId.IsNullOrEmpty())
                 headers["X-AgileBits-Session-ID"] = sessionId;
 
-            return new RestClient(transport, baseUrl, signer, headers, useSystemJson: true);
+            return new RestClient(transport, baseUrl, signer, headers, useSystemJson: true, retryTransientFailures: true);
         }
 
         internal static RestClient MakeRestClient(RestClient rest, IRequestSigner signer = null, string sessionId = null)
@@ -412,7 +412,7 @@ namespace PasswordManagerAccess.OnePassword
             if (!sessionId.IsNullOrEmpty())
                 headers["X-AgileBits-Session-ID"] = sessionId;
 
-            return new RestClient(rest.Transport, rest.BaseUrl, signer ?? rest.Signer, headers, useSystemJson: true);
+            return new RestClient(rest.Transport, rest.BaseUrl, signer ?? rest.Signer, headers, useSystemJson: true, retryTransientFailures: true);
         }
 
         internal static async Task<Model.LoginInfo> GetLoginInfo(string username, RestClient rest, CancellationToken cancellationToken)
@@ -1169,6 +1169,9 @@ namespace PasswordManagerAccess.OnePassword
         {
             if (response.IsNetworkError)
                 return new NetworkErrorException("Network error has occurred", response.Error);
+
+            if (RestRetryPolicy.IsTransientStatus(response.StatusCode))
+                return new TemporaryServerErrorException(response.StatusCode, RestRetryPolicy.GetRetryAfter(response, DateTimeOffset.UtcNow));
 
             var serverError = ParseServerError(response.Content);
             if (serverError != null)
