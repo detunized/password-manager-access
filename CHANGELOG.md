@@ -1,5 +1,8 @@
 # Changelog
 
+## 35.7.1
+  - No changes to the open source part of the library
+
 ## 35.7.0
   - ProtonPass: temporary server failures and network errors are retried during login, token refresh
     and vault access (see UPGRADE.md)
