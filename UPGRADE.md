@@ -1,5 +1,13 @@
 # Upgrade notes
 
+## Next release
+
+### .NET 10
+
+The package targets `net10.0` instead of `net8.0`, so apps have to target .NET 10 or newer. The
+public API is unchanged. The package no longer depends on `System.Text.Json` and `System.Memory`,
+since .NET 10 includes both.
+
 ## To 36.0.0
 
 Failed release, don't use it.

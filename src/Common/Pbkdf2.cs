@@ -35,7 +35,7 @@ namespace PasswordManagerAccess.Common
             if (byteCount == 0)
                 return [];
 
-            return new Rfc2898DeriveBytes(password, salt, iterationCount, hashAlgorithmName).GetBytes(byteCount);
+            return Rfc2898DeriveBytes.Pbkdf2(password, salt, iterationCount, hashAlgorithmName, byteCount);
         }
     }
 }
