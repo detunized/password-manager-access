@@ -961,6 +961,10 @@ namespace PasswordManagerAccess.ZohoVault
 
         internal static R.OAuthToken RunDeviceFlow(R.DeviceCode deviceCode, string domain, RestClient rest, IUi ui)
         {
+            // The browser runs on a single thread
+            if (OperatingSystem.IsBrowser())
+                throw new UnsupportedFeatureException("OAuth login is not supported in the browser");
+
             using var pollCts = new CancellationTokenSource();
             using var uiCts = new CancellationTokenSource();
 

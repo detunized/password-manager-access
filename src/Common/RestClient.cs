@@ -133,6 +133,10 @@ namespace PasswordManagerAccess.Common
             RestResponse<TContent> allocatedResult
         )
         {
+            // The browser runs on a single thread, it can't block on a request
+            if (OperatingSystem.IsBrowser())
+                throw new UnsupportedFeatureException("Synchronous requests are not supported in the browser, use the async API");
+
             allocatedResult.RequestUri = uri;
 
             try
@@ -357,6 +361,13 @@ namespace PasswordManagerAccess.Common
 
         private static HttpClient MakeDefaultHttpClient(CommonSettings settings)
         {
+            // The browser handles the cookies, the redirects, the compression and the proxy itself
+            if (OperatingSystem.IsBrowser())
+            {
+
+                return new HttpClient();
+            }
+
             var handler = new HttpClientHandler
             {
                 UseCookies = false,
