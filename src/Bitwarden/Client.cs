@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -37,9 +38,19 @@ public static class Client
     // API mode. In this mode the login is fully non-interactive even with 2FA enabled. Bitwarden
     // servers don't use 2FA in this mode and permit to bypass it. There's no captcha in this mode
     // either. This mode requires credentials that could be found in the vault settings: the client ID and the client secret.
-    public static async Task<Vault> Open(ClientInfoApi clientInfo, IAsyncSecureStorage? storage, CancellationToken cancellationToken)
+    public static Task<Vault> Open(ClientInfoApi clientInfo, IAsyncSecureStorage? storage, CancellationToken cancellationToken) =>
+        Open(clientInfo, storage, null, cancellationToken);
+
+    // Same as above, but all the requests go through the given handler, for example to relay them from a browser
+    // extension. The handler is not disposed. Null means the default handler.
+    public static async Task<Vault> Open(
+        ClientInfoApi clientInfo,
+        IAsyncSecureStorage? storage,
+        HttpMessageHandler? handler,
+        CancellationToken cancellationToken
+    )
     {
-        var session = await LogIn(clientInfo, storage ?? new NullStorage(), cancellationToken).ConfigureAwait(false);
+        var session = await LogIn(clientInfo, storage, handler, cancellationToken).ConfigureAwait(false);
         return await DownloadAndLogOut(session, cancellationToken).ConfigureAwait(false);
     }
 
@@ -50,9 +61,19 @@ public static class Client
     // This method performs a login in the API mode. The returned session can be used to download
     // the vault, if needed multiple times. When no longer needed LogOut should be called.
     // See single shot Open for more comments.
-    public static async Task<Session> LogIn(ClientInfoApi clientInfo, IAsyncSecureStorage? storage, CancellationToken cancellationToken)
+    public static Task<Session> LogIn(ClientInfoApi clientInfo, IAsyncSecureStorage? storage, CancellationToken cancellationToken) =>
+        LogIn(clientInfo, storage, null, cancellationToken);
+
+    // Same as above, but all the requests go through the given handler, for example to relay them from a browser
+    // extension. The handler is not disposed. Null means the default handler.
+    public static async Task<Session> LogIn(
+        ClientInfoApi clientInfo,
+        IAsyncSecureStorage? storage,
+        HttpMessageHandler? handler,
+        CancellationToken cancellationToken
+    )
     {
-        var transport = new RestTransport();
+        var transport = handler == null ? new RestTransport() : new RestTransport(new HttpClient(handler, disposeHandler: false));
         try
         {
             return await LogInApi(clientInfo, storage ?? new NullStorage(), transport, cancellationToken).ConfigureAwait(false);

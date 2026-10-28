@@ -2,6 +2,7 @@
 
 ## Next release
   - The library targets .NET 10 instead of .NET 8, so apps need .NET 10 (see UPGRADE.md)
+  - BouncyCastle is updated to 2.6.2
 
 ## 36.0.0
   - Failed release, don't use it
