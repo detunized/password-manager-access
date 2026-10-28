@@ -8,7 +8,6 @@ using System.IO.Compression;
 using System.Linq;
 using System.Xml.Linq;
 using System.Xml.XPath;
-using Konscious.Security.Cryptography;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.Dashlane
@@ -64,19 +63,7 @@ namespace PasswordManagerAccess.Dashlane
                 return $"{Name}-{MemoryCost}-{TimeCost}-{Parallelism}-{password.ToHex()}-{salt.ToHex()}";
             }
 
-            public byte[] Derive(byte[] password, byte[] salt)
-            {
-                // TODO: Move this to Crypto?
-                var argon2d = new Argon2d(password)
-                {
-                    Salt = salt,
-                    MemorySize = MemoryCost,
-                    Iterations = TimeCost,
-                    DegreeOfParallelism = Parallelism,
-                };
-
-                return argon2d.GetBytes(32);
-            }
+            public byte[] Derive(byte[] password, byte[] salt) => Crypto.Argon2d(password, salt, TimeCost, MemoryCost, Parallelism, 32);
         }
 
         public class Pbkdf2Config : IKdfConfig

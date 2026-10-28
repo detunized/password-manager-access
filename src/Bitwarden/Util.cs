@@ -5,7 +5,6 @@
 
 using System;
 using System.Linq;
-using Konscious.Security.Cryptography;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.Bitwarden;
@@ -18,13 +17,14 @@ internal static class Util
         {
             Model.KdfMethod.Pbkdf2Sha256 => Pbkdf2.GenerateSha256(password.ToBytes(), username.ToLower().Trim().ToBytes(), kdfInfo.Iterations, 32),
 
-            Model.KdfMethod.Argon2id => new Argon2id(password.ToBytes())
-            {
-                Salt = Crypto.Sha256(username.ToLower().Trim()),
-                Iterations = kdfInfo.Iterations,
-                MemorySize = kdfInfo.Memory!.Value * 1024,
-                DegreeOfParallelism = kdfInfo.Parallelism!.Value,
-            }.GetBytes(32),
+            Model.KdfMethod.Argon2id => Crypto.Argon2id(
+                password.ToBytes(),
+                Crypto.Sha256(username.ToLower().Trim()),
+                kdfInfo.Iterations,
+                kdfInfo.Memory!.Value * 1024,
+                kdfInfo.Parallelism!.Value,
+                32
+            ),
 
             _ => throw new UnsupportedFeatureException($"Unsupported KDF method: {kdfInfo.Kdf}"),
         };

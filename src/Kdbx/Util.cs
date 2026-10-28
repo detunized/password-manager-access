@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using System.Security.Cryptography;
-using Konscious.Security.Cryptography;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.Kdbx
@@ -41,7 +40,7 @@ namespace PasswordManagerAccess.Kdbx
             if (!(parameters.GetOrDefault("R", null) is ulong iterations))
                 throw MakeError("R");
 
-            using var aes = Aes.Create();
+            using var aes = Crypto.CreateAes();
             if (aes is null)
                 throw new InternalErrorException("Failed to create AES");
 
@@ -83,15 +82,7 @@ namespace PasswordManagerAccess.Kdbx
 
             // TODO: Do we need to support "K" and "A"?
 
-            using var argon2d = new Argon2d(compositeMasterKey)
-            {
-                Salt = salt,
-                MemorySize = (int)(memoryCost / 1024),
-                Iterations = (int)iterations,
-                DegreeOfParallelism = (int)parallelism,
-            };
-
-            return argon2d.GetBytes(32);
+            return Crypto.Argon2d(compositeMasterKey, salt, (int)iterations, (int)(memoryCost / 1024), (int)parallelism, 32);
         }
 
         internal static (byte[] EncryptionKey, byte[] HmacKey) DeriveDatabaseKeys(byte[] masterKey, byte[] masterSeed)

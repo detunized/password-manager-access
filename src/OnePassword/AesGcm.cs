@@ -95,7 +95,7 @@ namespace PasswordManagerAccess.OnePassword
         // TODO: Move to common crypto module (also this code is duplicated)
         internal static Aes CreateAes256Ecb(byte[] key)
         {
-            var aes = Aes.Create();
+            var aes = Crypto.CreateAes();
             aes.BlockSize = 128;
             aes.KeySize = 256;
             aes.Key = key;

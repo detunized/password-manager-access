@@ -19,8 +19,8 @@
       },
       "BouncyCastle.Cryptography": {
         "type": "Transitive",
-        "resolved": "2.4.0",
-        "contentHash": "SwXsAV3sMvAU/Nn31pbjhWurYSjJ+/giI/0n6tCrYoupEK34iIHCuk3STAd9fx8yudM85KkLSVdn951vTng/vQ=="
+        "resolved": "2.6.2",
+        "contentHash": "7oWOcvnntmMKNzDLsdxAYqApt+AjpRpP2CShjMfIa3umZ42UQMvH0tl1qAliYPNYO6vTdcGMqnRrCPmsfzTI1w=="
       },
       "Google.Protobuf": {
         "type": "Transitive",
@@ -112,7 +112,7 @@
         "type": "Project",
         "dependencies": {
           "BCrypt.Net-Next": "[4.0.3, )",
-          "BouncyCastle.Cryptography": "[2.4.0, )",
+          "BouncyCastle.Cryptography": "[2.6.2, )",
           "Google.Protobuf": "[3.28.1, )",
           "HtmlAgilityPack": "[1.11.65, )",
           "Konscious.Security.Cryptography.Argon2": "[1.3.1, )",

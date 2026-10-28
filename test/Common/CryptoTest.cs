@@ -10,7 +10,7 @@ using Xunit;
 
 namespace PasswordManagerAccess.Test.Common
 {
-    public class CryptoTest
+    public partial class CryptoTest
     {
         [Theory]
         [InlineData(0)]

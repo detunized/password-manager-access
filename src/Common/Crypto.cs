@@ -5,10 +5,11 @@ using System;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace PasswordManagerAccess.Common
 {
-    internal static class Crypto
+    internal static partial class Crypto
     {
         //
         // Random
@@ -50,6 +51,10 @@ namespace PasswordManagerAccess.Common
 
         public static byte[] Md5(byte[] message, int start, int size)
         {
+            // MD5 from System.Security.Cryptography is not supported in the browser
+            if (OperatingSystem.IsBrowser())
+                return Md5BouncyCastle(message, start, size);
+
             using var md5 = MD5.Create();
             return md5.ComputeHash(message, start, size);
         }
@@ -236,6 +241,46 @@ namespace PasswordManagerAccess.Common
         }
 
         //
+        // Argon2
+        //
+
+        // The memory size is in KiB
+        public static byte[] Argon2id(byte[] password, byte[] salt, int iterations, int memorySize, int parallelism, int byteCount)
+        {
+            // Konscious waits on threads even with the parallelism of 1, which the single threaded browser doesn't support
+            if (OperatingSystem.IsBrowser())
+                return Argon2BouncyCastle(Argon2Parameters.Argon2id, password, salt, iterations, memorySize, parallelism, byteCount);
+
+            using var argon2 = new Konscious.Security.Cryptography.Argon2id(password)
+            {
+                Salt = salt,
+                Iterations = iterations,
+                MemorySize = memorySize,
+                DegreeOfParallelism = parallelism,
+            };
+
+            return argon2.GetBytes(byteCount);
+        }
+
+        // The memory size is in KiB
+        public static byte[] Argon2d(byte[] password, byte[] salt, int iterations, int memorySize, int parallelism, int byteCount)
+        {
+            // Konscious waits on threads even with the parallelism of 1, which the single threaded browser doesn't support
+            if (OperatingSystem.IsBrowser())
+                return Argon2BouncyCastle(Argon2Parameters.Argon2d, password, salt, iterations, memorySize, parallelism, byteCount);
+
+            using var argon2 = new Konscious.Security.Cryptography.Argon2d(password)
+            {
+                Salt = salt,
+                Iterations = iterations,
+                MemorySize = memorySize,
+                DegreeOfParallelism = parallelism,
+            };
+
+            return argon2.GetBytes(byteCount);
+        }
+
+        //
         // AES
         //
 
@@ -262,6 +307,15 @@ namespace PasswordManagerAccess.Common
         // Generic
         //
 
+        // AES from System.Security.Cryptography is not supported in the browser
+        public static Aes CreateAes()
+        {
+            if (OperatingSystem.IsBrowser())
+                return new BouncyCastleAes();
+
+            return Aes.Create();
+        }
+
         public static byte[] DecryptAes256(byte[] ciphertext, byte[] iv, byte[] key, CipherMode cipherMode, PaddingMode padding)
         {
             return CryptAes256(ciphertext, iv, key, cipherMode, padding, aes => aes.CreateDecryptor());
@@ -285,7 +339,7 @@ namespace PasswordManagerAccess.Common
 
             try
             {
-                using var aes = Aes.Create();
+                using var aes = CreateAes();
                 aes.KeySize = 256;
                 aes.Key = key;
                 aes.Mode = cipherMode;
@@ -400,6 +454,10 @@ namespace PasswordManagerAccess.Common
 
         internal static byte[] DecryptRsaSystemCryptography(byte[] ciphertext, RSAParameters privateKey, RSAEncryptionPadding padding)
         {
+            // RSA from System.Security.Cryptography is not supported in the browser
+            if (OperatingSystem.IsBrowser())
+                return DecryptRsaBouncyCastle(ciphertext, privateKey, padding);
+
             using var rsa = RSA.Create();
             return DecryptRsaSystemCryptography(ciphertext, rsa, privateKey, padding);
         }

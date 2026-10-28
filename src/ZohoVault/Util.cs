@@ -123,7 +123,7 @@ namespace PasswordManagerAccess.ZohoVault
         // TODO: Move to common crypto module
         private static Aes CreateAes256Ecb(byte[] key)
         {
-            var aes = Aes.Create();
+            var aes = Crypto.CreateAes();
             aes.BlockSize = 128;
             aes.KeySize = 256;
             aes.Key = key;

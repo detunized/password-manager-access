@@ -3,7 +3,6 @@
 
 using System;
 using System.Numerics;
-using Konscious.Security.Cryptography;
 using NaCl;
 using Org.BouncyCastle.Crypto.Digests;
 using PasswordManagerAccess.Common;
@@ -20,16 +19,8 @@ internal static class Crypto
     public const int Argon2Parallelism = 1;
     public const int Argon2OutputLength = 32;
 
-    public static byte[] DeriveKey(string password, byte[] salt)
-    {
-        return new Argon2id(password.ToBytes())
-        {
-            Salt = salt,
-            Iterations = Argon2Iterations,
-            MemorySize = Argon2MemorySize,
-            DegreeOfParallelism = Argon2Parallelism,
-        }.GetBytes(Argon2OutputLength);
-    }
+    public static byte[] DeriveKey(string password, byte[] salt) =>
+        Common.Crypto.Argon2id(password.ToBytes(), salt, Argon2Iterations, Argon2MemorySize, Argon2Parallelism, Argon2OutputLength);
 
     // NordPass format: nonce (24 bytes) || ciphertext || tag (16 bytes)
     public static byte[] DecryptXChaCha20Poly1305(byte[] ciphertextWithNonce, byte[] key)

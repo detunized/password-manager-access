@@ -360,7 +360,7 @@ namespace PasswordManagerAccess.Kdbx
 
         internal static Aes CreateAes(in DatabaseInfo info)
         {
-            var aes = Aes.Create();
+            var aes = Crypto.CreateAes();
             aes.KeySize = 256;
             aes.Key = info.EncryptionKey;
             aes.Mode = CipherMode.CBC;
