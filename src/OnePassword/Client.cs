@@ -1296,6 +1296,11 @@ namespace PasswordManagerAccess.OnePassword
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Create("Android")))
                 return "Android";
 
+            // The browser uses the Windows client identity (see ClientInfo.DetectPlatform). The server rejects the login
+            // with an unknown OS name.
+            if (OperatingSystem.IsBrowser())
+                return "Windows";
+
             return "Unknown";
         }
 
