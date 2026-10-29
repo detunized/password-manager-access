@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using PasswordManagerAccess.Example.Common;
 using PasswordManagerAccess.NordPass;
 
@@ -57,17 +58,21 @@ public partial class MainWindow : Window, IAsyncUi
         }
     }
 
-    public Task<string?> AuthorizeOAuth(string url, CancellationToken cancellationToken)
+    public async Task<string?> AuthorizeOAuth(string url, CancellationToken cancellationToken)
     {
-        _authTcs = new TaskCompletionSource<string?>();
+        var completion = new TaskCompletionSource<string?>();
 
-        AuthWebView.IsVisible = true;
-        AuthWebView.NavigationStarting += OnNavigationStarting;
-        AuthWebView.Url = new Uri(url);
+        // The library can request authorization from a background thread.
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            _authTcs = completion;
+            AuthWebView.IsVisible = true;
+            AuthWebView.NavigationStarting += OnNavigationStarting;
+            AuthWebView.Url = new Uri(url);
+        });
 
-        cancellationToken.Register(() => _authTcs.TrySetResult(null));
-
-        return _authTcs.Task;
+        await using var registration = cancellationToken.Register(() => completion.TrySetResult(null));
+        return await completion.Task;
     }
 
     private void OnNavigationStarting(object? sender, WebViewCore.Events.WebViewUrlLoadingEventArg args)

@@ -95,6 +95,37 @@ public partial class ClientTest : TestBase
     }
 
     [Fact]
+    public void DecryptVault_with_wrong_password_throws_bad_credentials()
+    {
+        // Arrange
+        var (identityKey, items) = LoadVaultFixture("identities", "vault-items-page-1");
+
+        // Act
+        var exception = Should.Throw<BadCredentialsException>(() => Client.DecryptVault("wrong-password", identityKey, items, null));
+
+        // Assert
+        exception.Message.ShouldBe("The master password is incorrect");
+        exception.InnerException.ShouldBeOfType<CryptoException>();
+    }
+
+    [Fact]
+    public void DecryptVault_with_corrupted_item_value_throws_crypto_exception()
+    {
+        // Arrange
+        var (identityKey, items) = LoadVaultFixture("identities", "vault-items-page-1");
+        var index = Array.FindIndex(items, i => i.Type == "item");
+        var encrypted = items[index].Value.Decode64();
+        encrypted[^1] ^= 1;
+        items[index] = items[index] with { Value = Convert.ToBase64String(encrypted) };
+
+        // Act
+        var exception = Should.Throw<CryptoException>(() => Client.DecryptVault(MasterPassword, identityKey, items, null));
+
+        // Assert
+        exception.Message.ShouldBe("Tag doesn't match, the data is corrupted or the key is incorrect");
+    }
+
+    [Fact]
     public void DecryptVault_decrypts_all_items()
     {
         // Arrange

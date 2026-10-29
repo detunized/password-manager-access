@@ -154,7 +154,15 @@ public static class Client
         var masterKey = Crypto.DeriveKey(masterPassword, identityKey.Salt.Decode64());
 
         // 2. The root identity key pair is encrypted with the master key. Everything else is encrypted with this key pair, directly or indirectly (via shared folder keys).
-        var identityKeyPair = DecryptIdentityX25519KeyPair(masterKey, identityKey.EncryptedPrivateKey.Decode64());
+        KeyPair identityKeyPair;
+        try
+        {
+            identityKeyPair = DecryptIdentityX25519KeyPair(masterKey, identityKey.EncryptedPrivateKey.Decode64());
+        }
+        catch (CryptoException e)
+        {
+            throw new BadCredentialsException("The master password is incorrect", e);
+        }
 
         // 3. Collect all the items we would want to decrypt (folders, shared folders and items).
         var itemsById = items.Where(i => SupportedItemTypes.Contains(i.Type)).ToDictionary(i => i.ItemId);
