@@ -1,5 +1,10 @@
 # Changelog
 
+## 35.7.2
+  - NordPass: an incorrect master password now throws BadCredentialsException instead of an internal
+    decryption error
+  - NordPass: fixed authorization from a background thread in the Avalonia example
+
 ## 35.7.1
   - No changes to the open source part of the library
 
