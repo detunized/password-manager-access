@@ -1,5 +1,8 @@
 # Changelog
 
+## 36.0.0
+  - Failed release, don't use it
+
 ## 35.7.2
   - NordPass: an incorrect master password now throws BadCredentialsException instead of an internal
     decryption error

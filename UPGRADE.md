@@ -1,5 +1,9 @@
 # Upgrade notes
 
+## To 36.0.0
+
+Failed release, don't use it.
+
 ## To 35.7.0
 
 Public API signatures are unchanged. The retry and exception behavior changes below apply to
