@@ -178,7 +178,7 @@ public static class Client
         var rest = MakeRestClient(credentials.BaseUrl, transport);
 
         // Try to skip the login if we have a stored token from the last time
-        var state = await StateStorage.Load(storage, cancellationToken).ConfigureAwait(false);
+        var state = await LoadState(storage, cancellationToken).ConfigureAwait(false);
         var storedAuth = state.Auth;
         if (storedAuth != null && storedAuth.ExpiresAt > DateTime.UtcNow + TokenRefreshThreshold)
         {
@@ -880,11 +880,35 @@ public static class Client
     // Storage helpers
     //
 
-    private static async Task<Model.Auth?> LoadStoredAuth(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    // Everything the library remembers is one JSON object under one key
+    internal static async Task<Model.State> LoadState(IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
-        var state = await StateStorage.Load(storage, cancellationToken).ConfigureAwait(false);
-        return state.Auth;
+        var json = await storage.LoadString(StateKey, cancellationToken).ConfigureAwait(false);
+        if (RestClient.TryDeserialize<Model.State>(json ?? "", out var state))
+            return state;
+
+        return await LoadOldState(storage, cancellationToken).ConfigureAwait(false);
     }
+
+    // TODO: Remove the old "auth" key on 2027-02-02
+    internal static async Task<Model.State> LoadOldState(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    {
+        var deviceId = await storage.LoadString(DeviceIdKey, cancellationToken).ConfigureAwait(false);
+        var authJson = await storage.LoadString(AuthKey, cancellationToken).ConfigureAwait(false);
+        RestClient.TryDeserialize<Model.Auth>(authJson ?? "", out var auth);
+
+        var state = new Model.State { DeviceId = deviceId.IsNullOrEmpty() ? GenerateRandomDeviceId() : deviceId!, Auth = auth };
+        await StoreState(state, storage, cancellationToken).ConfigureAwait(false);
+
+        // Only after the state is saved, so nothing is lost if saving fails
+        await storage.DeleteString(DeviceIdKey, cancellationToken).ConfigureAwait(false);
+        await storage.DeleteString(AuthKey, cancellationToken).ConfigureAwait(false);
+
+        return state;
+    }
+
+    private static Task StoreState(Model.State state, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
+        storage.StoreString(StateKey, JsonSerializer.Serialize(state), cancellationToken);
 
     private static Task StoreAuth(AuthInfo authInfo, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
         StoreAuth(
@@ -905,8 +929,8 @@ public static class Client
 
     private static async Task UpdateAuth(Model.Auth? auth, IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
-        var state = await StateStorage.Load(storage, cancellationToken).ConfigureAwait(false);
-        await StateStorage.Store(state with { Auth = auth }, storage, cancellationToken).ConfigureAwait(false);
+        var state = await LoadState(storage, cancellationToken).ConfigureAwait(false);
+        await StoreState(state with { Auth = auth }, storage, cancellationToken).ConfigureAwait(false);
     }
 
     //
@@ -928,6 +952,9 @@ public static class Client
     private const string AppName = "cli";
     private const string CliVersion = "2025.2.0";
 
+    private const string StateKey = "state";
+    private const string AuthKey = "auth";
+    private const string DeviceIdKey = "device-id";
     private static readonly TimeSpan TokenRefreshThreshold = TimeSpan.FromMinutes(5);
 
     private static readonly string Platform = GetPlatform();
