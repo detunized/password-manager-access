@@ -9,22 +9,22 @@ package no longer depends on `System.Text.Json` and `System.Memory`, since .NET 
 
 ### Bitwarden
 
-Breaking change. `Client.Open` and `Client.LogIn` for the API key login take `ApiKeyCredentials`,
-`Settings` and a required `IAsyncSecureStorage`. `ApiKeyCredentials` replaces `ClientInfoApi`.
+Breaking change. `Client.Open` and `Client.LogIn` for the API key login take `ClientInfoApi`,
+`Settings` and a required `IAsyncSecureStorage`. `ClientInfoApi.DeviceId` is removed.
 
 ```csharp
 // Before
 var vault = await Client.Open(new ClientInfoApi { ClientId = clientId, ClientSecret = clientSecret, Password = password, DeviceId = deviceId }, storage, cancellationToken);
 
 // After
-var credentials = new ApiKeyCredentials { ClientId = clientId, ClientSecret = clientSecret, Password = password };
-var vault = await Client.Open(credentials, new Settings(), storage, cancellationToken);
+var clientInfo = new ClientInfoApi { ClientId = clientId, ClientSecret = clientSecret, Password = password };
+var vault = await Client.Open(clientInfo, new Settings(), storage, cancellationToken);
 ```
 
 The library generates the device ID on the first login and keeps it in the storage, along with the
 tokens, as one JSON value under `state`. It moves the old `auth` value there and deletes it. Scope
-the storage to one account. To keep an existing device, store its ID under `device-id` before the
-first login.
+the storage to one account. The device ID an app used before isn't carried over, so the server sees
+a new device once.
 
 ## To 36.0.0
 

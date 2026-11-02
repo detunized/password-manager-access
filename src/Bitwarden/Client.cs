@@ -24,14 +24,8 @@ public static class Client
     public const string BaseUrlEu = "https://vault.bitwarden.eu";
     public const string DefaultBaseUlr = BaseUrlUs;
 
-    // Use this function to generate a random device ID. The device ID should be unique to each
-    // installation, but it should not be new on every run. A new random device ID should be
-    // generated with GenerateRandomDeviceId on the first run and reused later on.
-    public static string GenerateRandomDeviceId() => Guid.NewGuid().ToString();
-
     // The library keeps its state in the storage: the device ID it generates on the first login and the tokens from the
-    // last login. Scope the storage to one account. To keep an existing device, store its ID under "device-id" before
-    // the first login.
+    // last login. Scope the storage to one account.
 
     //
     // Single shot methods
@@ -42,13 +36,13 @@ public static class Client
     // servers don't use 2FA in this mode and permit to bypass it. There's no captcha in this mode
     // either. This mode requires credentials that could be found in the vault settings: the client ID and the client secret.
     public static async Task<Vault> Open(
-        ApiKeyCredentials credentials,
+        ClientInfoApi clientInfo,
         Settings settings,
         IAsyncSecureStorage storage,
         CancellationToken cancellationToken
     )
     {
-        var session = await LogIn(credentials, settings, storage, cancellationToken).ConfigureAwait(false);
+        var session = await LogIn(clientInfo, settings, storage, cancellationToken).ConfigureAwait(false);
         return await DownloadAndLogOut(session, cancellationToken).ConfigureAwait(false);
     }
 
@@ -60,7 +54,7 @@ public static class Client
     // the vault, if needed multiple times. When no longer needed LogOut should be called.
     // See single shot Open for more comments.
     public static async Task<Session> LogIn(
-        ApiKeyCredentials credentials,
+        ClientInfoApi clientInfo,
         Settings settings,
         IAsyncSecureStorage storage,
         CancellationToken cancellationToken
@@ -69,7 +63,7 @@ public static class Client
         var transport = new RestTransport(settings);
         try
         {
-            return await LogInApi(credentials, storage, transport, cancellationToken).ConfigureAwait(false);
+            return await LogInApi(clientInfo, storage, transport, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -126,6 +120,8 @@ public static class Client
     // Internal
     //
 
+    internal static string GenerateRandomDeviceId() => Guid.NewGuid().ToString();
+
     // Call `func` and if it fails because of the expired token, try to refresh the token and call `func` again
     internal static async Task<T> TryRefreshTokenRetry<T>(Func<Task<T>> func, Session session, CancellationToken cancellationToken)
     {
@@ -169,13 +165,13 @@ public static class Client
     }
 
     internal static async Task<Session> LogInApi(
-        ApiKeyCredentials credentials,
+        ClientInfoApi clientInfo,
         IAsyncSecureStorage storage,
         IRestTransport transport,
         CancellationToken cancellationToken
     )
     {
-        var rest = MakeRestClient(credentials.BaseUrl, transport);
+        var rest = MakeRestClient(clientInfo.BaseUrl, transport);
 
         // Try to skip the login if we have a stored token from the last time
         var state = await LoadState(storage, cancellationToken).ConfigureAwait(false);
@@ -194,7 +190,7 @@ public static class Client
                 var kdfInfo = await GetKdfInfo(encryptedProfile.Email, rest, cancellationToken).ConfigureAwait(false);
 
                 // 4. Decrypt the profile and make a session
-                return DecryptProfileToSession(encryptedProfile, credentials.Password, kdfInfo, storage, rest, storedAuth.RefreshToken);
+                return DecryptProfileToSession(encryptedProfile, clientInfo.Password, kdfInfo, storage, rest, storedAuth.RefreshToken);
             }
             catch (TokenExpiredException)
             {
@@ -206,21 +202,21 @@ public static class Client
         }
 
         // Do full login
-        return await LogInApiFull(credentials, state.DeviceId, storage, rest, cancellationToken).ConfigureAwait(false);
+        return await LogInApiFull(clientInfo, state.DeviceId, storage, rest, cancellationToken).ConfigureAwait(false);
     }
 
     internal static Task<Session> LogInApiFull(
-        ApiKeyCredentials credentials,
+        ClientInfoApi clientInfo,
         string deviceId,
         IAsyncSecureStorage storage,
         RestClient rest,
         CancellationToken cancellationToken
     ) =>
         LogInGeneric(
-            credentials.ClientId,
+            clientInfo.ClientId,
             deviceId,
-            credentials.Password,
-            new Dictionary<string, string> { ["client_secret"] = credentials.ClientSecret, ["grant_type"] = "client_credentials" },
+            clientInfo.Password,
+            new Dictionary<string, string> { ["client_secret"] = clientInfo.ClientSecret, ["grant_type"] = "client_credentials" },
             storage,
             rest,
             cancellationToken
@@ -887,21 +883,19 @@ public static class Client
         if (RestClient.TryDeserialize<Model.State>(json ?? "", out var state))
             return state;
 
-        return await LoadOldState(storage, cancellationToken).ConfigureAwait(false);
+        return await CreateState(storage, cancellationToken).ConfigureAwait(false);
     }
 
     // TODO: Remove the old "auth" key on 2027-02-02
-    internal static async Task<Model.State> LoadOldState(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    internal static async Task<Model.State> CreateState(IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
-        var deviceId = await storage.LoadString(DeviceIdKey, cancellationToken).ConfigureAwait(false);
         var authJson = await storage.LoadString(AuthKey, cancellationToken).ConfigureAwait(false);
         RestClient.TryDeserialize<Model.Auth>(authJson ?? "", out var auth);
 
-        var state = new Model.State { DeviceId = deviceId.IsNullOrEmpty() ? GenerateRandomDeviceId() : deviceId!, Auth = auth };
+        var state = new Model.State { DeviceId = GenerateRandomDeviceId(), Auth = auth };
         await StoreState(state, storage, cancellationToken).ConfigureAwait(false);
 
         // Only after the state is saved, so nothing is lost if saving fails
-        await storage.DeleteString(DeviceIdKey, cancellationToken).ConfigureAwait(false);
         await storage.DeleteString(AuthKey, cancellationToken).ConfigureAwait(false);
 
         return state;
@@ -954,7 +948,6 @@ public static class Client
 
     private const string StateKey = "state";
     private const string AuthKey = "auth";
-    private const string DeviceIdKey = "device-id";
     private static readonly TimeSpan TokenRefreshThreshold = TimeSpan.FromMinutes(5);
 
     private static readonly string Platform = GetPlatform();

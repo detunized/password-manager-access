@@ -24,7 +24,7 @@ public partial class ClientTest
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
+        var act = async () => await Client.LogIn(ApiClientInfo, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -38,7 +38,7 @@ public partial class ClientTest
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var act = async () => await Client.Open(ApiCredentials, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
+        var act = async () => await Client.Open(ApiClientInfo, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -52,7 +52,7 @@ public partial class ClientTest
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
+        var act = async () => await Client.LogIn(ApiClientInfo, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -67,7 +67,7 @@ public partial class ClientTest
         // Arrange
         using var handler = new RecordingHandler();
         var storage = new MemoryStorage();
-        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, storage, DefaultCt);
+        var act = async () => await Client.LogIn(ApiClientInfo, new Settings { Handler = handler }, storage, DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -78,12 +78,12 @@ public partial class ClientTest
     }
 
     [Fact]
-    public async Task LogIn_uses_device_id_from_storage()
+    public async Task LogIn_uses_device_id_from_state()
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var storage = new MemoryStorage(new Dictionary<string, string> { ["device-id"] = DeviceId });
-        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, storage, DefaultCt);
+        var storage = new MemoryStorage(new Dictionary<string, string> { ["state"] = $$"""{"deviceId":"{{DeviceId}}"}""" });
+        var act = async () => await Client.LogIn(ApiClientInfo, new Settings { Handler = handler }, storage, DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -122,7 +122,7 @@ public partial class ClientTest
     // Data
     //
 
-    private static readonly ApiKeyCredentials ApiCredentials =
+    private static readonly ClientInfoApi ApiClientInfo =
         new()
         {
             ClientId = ClientId,

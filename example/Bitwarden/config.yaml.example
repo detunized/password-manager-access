@@ -1,7 +1,6 @@
 client-id: user.a6047118-6587-4888-a785-ad980084f273
 client-secret: yIV5T3GHYZbqmArtNa7FUbFRTS4xpF
 password: passw0rd!
-device-id: 40e485a2-9728-5896-9939-14e977482d18
 
 # Optional (default value is https://vault.bitwarden.com)
 base-url: http://localhost:1234

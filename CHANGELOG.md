@@ -2,8 +2,9 @@
 
 ## Next release
   - The library targets .NET 10 instead of .NET 8, so apps need .NET 10 (see UPGRADE.md)
-  - Bitwarden: Client.Open and Client.LogIn take ApiKeyCredentials, Settings and required secure storage, which
-    keeps the device ID and the tokens in one state entry. ClientInfoApi is removed. Breaking changes, see UPGRADE.md
+  - Bitwarden: Client.Open and Client.LogIn take ClientInfoApi, Settings and required secure storage, which keeps
+    the device ID and the tokens in one state entry. ClientInfoApi.DeviceId and GenerateRandomDeviceId are removed.
+    Breaking changes, see UPGRADE.md
   - BouncyCastle is updated to 2.6.2
 
 ## 36.0.0

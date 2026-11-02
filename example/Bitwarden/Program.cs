@@ -23,16 +23,6 @@ namespace PasswordManagerAccess.Example.Bitwarden
         {
             var config = Util.ReadConfig();
 
-            // The device is required. The first time it should be generated using
-            // Vault.GenerateRandomDeviceId and stored for later reuse. It's not a
-            // good idea to generate a new device ID on every run.
-            var deviceId = config.GetValueOrDefault("device-id", "");
-            if (string.IsNullOrEmpty(deviceId))
-            {
-                deviceId = Client.GenerateRandomDeviceId();
-                Console.WriteLine($"Your newly generated device ID is {deviceId}. " + "Store it and use it for subsequent runs.");
-            }
-
             // This one is optional
             var baseUrl = config.GetValueOrDefault("base-url", Client.DefaultBaseUlr);
             if (!string.IsNullOrEmpty(baseUrl))
@@ -44,11 +34,11 @@ namespace PasswordManagerAccess.Example.Bitwarden
                 var useVaultOpen = false;
                 if (useVaultOpen)
                 {
-                    await UseOpen(config, deviceId, baseUrl);
+                    await UseOpen(config, baseUrl);
                 }
                 else
                 {
-                    await UseLoginDownloadLogout(config, deviceId, baseUrl);
+                    await UseLoginDownloadLogout(config, baseUrl);
                 }
             }
             catch (BaseException e)
@@ -57,16 +47,14 @@ namespace PasswordManagerAccess.Example.Bitwarden
             }
         }
 
-        private static async Task UseLoginDownloadLogout(Dictionary<string, string> config, string deviceId, string baseUrl)
+        private static async Task UseLoginDownloadLogout(Dictionary<string, string> config, string baseUrl)
         {
             // Fully non-interactive API mode
             Console.WriteLine("Using the API mode with manual sequence");
 
             var storage = new PlainStorage();
-            await storage.StoreString("device-id", deviceId, CancellationToken.None);
-
             var session = await Client.LogIn(
-                    new ApiKeyCredentials
+                    new ClientInfoApi
                     {
                         ClientId = config["client-id"],
                         ClientSecret = config["client-secret"],
@@ -124,7 +112,7 @@ namespace PasswordManagerAccess.Example.Bitwarden
             }
         }
 
-        private static async Task UseOpen(Dictionary<string, string> config, string deviceId, string baseUrl)
+        private static async Task UseOpen(Dictionary<string, string> config, string baseUrl)
         {
             // Fully non-interactive API mode
             Console.WriteLine("Using the API mode with Vault.Open");
@@ -137,10 +125,8 @@ namespace PasswordManagerAccess.Example.Bitwarden
             }
 
             var storage = new PlainStorage();
-            await storage.StoreString("device-id", deviceId, CancellationToken.None);
-
             var vault = await Client.Open(
-                new ApiKeyCredentials
+                new ClientInfoApi
                 {
                     ClientId = clientId,
                     ClientSecret = config["client-secret"],

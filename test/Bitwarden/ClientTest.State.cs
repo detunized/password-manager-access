@@ -50,16 +50,16 @@ public partial class ClientTest
     }
 
     [Fact]
-    public async Task LoadState_moves_old_values_into_state()
+    public async Task LoadState_moves_old_auth_into_state()
     {
         // Arrange
-        var storage = new MemoryStorage(new Dictionary<string, string> { ["device-id"] = "old-id", ["auth"] = OldAuthJson });
+        var storage = new MemoryStorage(new Dictionary<string, string> { ["auth"] = OldAuthJson });
 
         // Act
         var state = await Client.LoadState(storage, DefaultCt);
 
         // Assert
-        state.DeviceId.ShouldBe("old-id");
+        state.DeviceId.ShouldNotBeNullOrEmpty();
         state.Auth!.AuthToken.ShouldBe("Bearer token");
         storage.Values.Keys.ShouldBe(["state"]);
     }
@@ -68,13 +68,12 @@ public partial class ClientTest
     public async Task LoadState_drops_unreadable_old_auth()
     {
         // Arrange
-        var storage = new MemoryStorage(new Dictionary<string, string> { ["device-id"] = "old-id", ["auth"] = "not json" });
+        var storage = new MemoryStorage(new Dictionary<string, string> { ["auth"] = "not json" });
 
         // Act
         var state = await Client.LoadState(storage, DefaultCt);
 
         // Assert
-        state.DeviceId.ShouldBe("old-id");
         state.Auth.ShouldBeNull();
         storage.Values.Keys.ShouldBe(["state"]);
     }
