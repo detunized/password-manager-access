@@ -23,7 +23,7 @@ public partial class ClientTest
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var act = async () => await Client.LogIn(ApiClientInfo, null, handler, DefaultCt);
+        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -37,7 +37,7 @@ public partial class ClientTest
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var act = async () => await Client.Open(ApiClientInfo, null, handler, DefaultCt);
+        var act = async () => await Client.Open(ApiCredentials, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
@@ -51,13 +51,43 @@ public partial class ClientTest
     {
         // Arrange
         using var handler = new RecordingHandler();
-        var act = async () => await Client.LogIn(ApiClientInfo, null, handler, DefaultCt);
+        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, new MemoryStorage(), DefaultCt);
 
         // Act
         await act.ShouldThrowAsync<BadCredentialsException>();
 
         // Assert
         handler.Disposed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LogIn_generates_device_id_and_stores_it()
+    {
+        // Arrange
+        using var handler = new RecordingHandler();
+        var storage = new MemoryStorage();
+        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, storage, DefaultCt);
+
+        // Act
+        await act.ShouldThrowAsync<BadCredentialsException>();
+
+        // Assert
+        handler.Body.ShouldContain($"deviceIdentifier={storage.Values["device-id"]}");
+    }
+
+    [Fact]
+    public async Task LogIn_uses_device_id_from_storage()
+    {
+        // Arrange
+        using var handler = new RecordingHandler();
+        var storage = new MemoryStorage(new Dictionary<string, string> { ["device-id"] = DeviceId });
+        var act = async () => await Client.LogIn(ApiCredentials, new Settings { Handler = handler }, storage, DefaultCt);
+
+        // Act
+        await act.ShouldThrowAsync<BadCredentialsException>();
+
+        // Assert
+        handler.Body.ShouldContain($"deviceIdentifier={DeviceId}");
     }
 
     //
@@ -68,13 +98,15 @@ public partial class ClientTest
     private sealed class RecordingHandler : HttpMessageHandler
     {
         public List<string> Requests { get; } = [];
+        public string Body { get; private set; } = "";
         public bool Disposed { get; private set; }
 
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Requests.Add($"{request.Method} {request.RequestUri}");
+            Body = await request.Content!.ReadAsStringAsync(cancellationToken);
             var content = new StringContent("""{"error":"invalid_client"}""", Encoding.UTF8, "application/json");
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = content });
+            return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = content };
         }
 
         protected override void Dispose(bool disposing)
@@ -88,12 +120,11 @@ public partial class ClientTest
     // Data
     //
 
-    private static readonly ClientInfoApi ApiClientInfo =
+    private static readonly ApiKeyCredentials ApiCredentials =
         new()
         {
             ClientId = ClientId,
             ClientSecret = ClientSecret,
             Password = "password",
-            DeviceId = DeviceId,
         };
 }

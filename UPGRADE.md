@@ -5,8 +5,25 @@
 ### .NET 10
 
 The package targets `net10.0` instead of `net8.0`, so apps have to target .NET 10 or newer. The
-public API is unchanged. The package no longer depends on `System.Text.Json` and `System.Memory`,
-since .NET 10 includes both.
+package no longer depends on `System.Text.Json` and `System.Memory`, since .NET 10 includes both.
+
+### Bitwarden
+
+Breaking change. `Client.Open` and `Client.LogIn` for the API key login take `ApiKeyCredentials`,
+`Settings` and a required `IAsyncSecureStorage`. `ApiKeyCredentials` replaces `ClientInfoApi`.
+
+```csharp
+// Before
+var vault = await Client.Open(new ClientInfoApi { ClientId = clientId, ClientSecret = clientSecret, Password = password, DeviceId = deviceId }, storage, cancellationToken);
+
+// After
+var credentials = new ApiKeyCredentials { ClientId = clientId, ClientSecret = clientSecret, Password = password };
+var vault = await Client.Open(credentials, new Settings(), storage, cancellationToken);
+```
+
+The library generates the device ID on the first login and keeps it in the storage, along with the
+tokens, so scope the storage to one account. To keep an existing device, store its ID under
+`device-id` before the first login.
 
 ## To 36.0.0
 

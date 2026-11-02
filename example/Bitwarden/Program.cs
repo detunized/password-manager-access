@@ -63,15 +63,17 @@ namespace PasswordManagerAccess.Example.Bitwarden
             Console.WriteLine("Using the API mode with manual sequence");
 
             var storage = new PlainStorage();
+            await storage.StoreString("device-id", deviceId, CancellationToken.None);
+
             var session = await Client.LogIn(
-                    new ClientInfoApi
+                    new ApiKeyCredentials
                     {
                         ClientId = config["client-id"],
                         ClientSecret = config["client-secret"],
                         Password = config["password"],
-                        DeviceId = deviceId,
                         BaseUrl = baseUrl,
                     },
+                    new Settings(),
                     storage,
                     CancellationToken.None
                 );
@@ -135,15 +137,17 @@ namespace PasswordManagerAccess.Example.Bitwarden
             }
 
             var storage = new PlainStorage();
+            await storage.StoreString("device-id", deviceId, CancellationToken.None);
+
             var vault = await Client.Open(
-                new ClientInfoApi
+                new ApiKeyCredentials
                 {
                     ClientId = clientId,
                     ClientSecret = config["client-secret"],
                     Password = config["password"],
-                    DeviceId = deviceId,
                     BaseUrl = baseUrl,
                 },
+                new Settings(),
                 storage,
                 CancellationToken.None
             );

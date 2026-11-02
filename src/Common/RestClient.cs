@@ -361,6 +361,12 @@ namespace PasswordManagerAccess.Common
 
         private static HttpClient MakeDefaultHttpClient(CommonSettings settings)
         {
+            if (settings.Handler != null)
+            {
+
+                return new HttpClient(settings.Handler, disposeHandler: false);
+            }
+
             // The browser handles the cookies, the redirects, the compression and the proxy itself
             if (OperatingSystem.IsBrowser())
             {

@@ -7,7 +7,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
-using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
@@ -30,6 +29,10 @@ public static class Client
     // generated with GenerateRandomDeviceId on the first run and reused later on.
     public static string GenerateRandomDeviceId() => Guid.NewGuid().ToString();
 
+    // With ApiKeyCredentials the library generates the device ID on the first login and keeps it in the storage, along
+    // with the tokens, so scope the storage to one account. To keep an existing device, store its ID under "device-id"
+    // before the first login.
+
     //
     // Single shot methods
     //
@@ -38,19 +41,14 @@ public static class Client
     // API mode. In this mode the login is fully non-interactive even with 2FA enabled. Bitwarden
     // servers don't use 2FA in this mode and permit to bypass it. There's no captcha in this mode
     // either. This mode requires credentials that could be found in the vault settings: the client ID and the client secret.
-    public static Task<Vault> Open(ClientInfoApi clientInfo, IAsyncSecureStorage? storage, CancellationToken cancellationToken) =>
-        Open(clientInfo, storage, null, cancellationToken);
-
-    // Same as above, but all the requests go through the given handler, for example to relay them from a browser
-    // extension. The handler is not disposed. Null means the default handler.
     public static async Task<Vault> Open(
-        ClientInfoApi clientInfo,
-        IAsyncSecureStorage? storage,
-        HttpMessageHandler? handler,
+        ApiKeyCredentials credentials,
+        Settings settings,
+        IAsyncSecureStorage storage,
         CancellationToken cancellationToken
     )
     {
-        var session = await LogIn(clientInfo, storage, handler, cancellationToken).ConfigureAwait(false);
+        var session = await LogIn(credentials, settings, storage, cancellationToken).ConfigureAwait(false);
         return await DownloadAndLogOut(session, cancellationToken).ConfigureAwait(false);
     }
 
@@ -61,22 +59,17 @@ public static class Client
     // This method performs a login in the API mode. The returned session can be used to download
     // the vault, if needed multiple times. When no longer needed LogOut should be called.
     // See single shot Open for more comments.
-    public static Task<Session> LogIn(ClientInfoApi clientInfo, IAsyncSecureStorage? storage, CancellationToken cancellationToken) =>
-        LogIn(clientInfo, storage, null, cancellationToken);
-
-    // Same as above, but all the requests go through the given handler, for example to relay them from a browser
-    // extension. The handler is not disposed. Null means the default handler.
     public static async Task<Session> LogIn(
-        ClientInfoApi clientInfo,
-        IAsyncSecureStorage? storage,
-        HttpMessageHandler? handler,
+        ApiKeyCredentials credentials,
+        Settings settings,
+        IAsyncSecureStorage storage,
         CancellationToken cancellationToken
     )
     {
-        var transport = handler == null ? new RestTransport() : new RestTransport(new HttpClient(handler, disposeHandler: false));
+        var transport = new RestTransport(settings);
         try
         {
-            return await LogInApi(clientInfo, storage ?? new NullStorage(), transport, cancellationToken).ConfigureAwait(false);
+            return await LogInApi(credentials, storage, transport, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -176,13 +169,13 @@ public static class Client
     }
 
     internal static async Task<Session> LogInApi(
-        ClientInfoApi clientInfo,
+        ApiKeyCredentials credentials,
         IAsyncSecureStorage storage,
         IRestTransport transport,
         CancellationToken cancellationToken
     )
     {
-        var rest = MakeRestClient(clientInfo.BaseUrl, transport);
+        var rest = MakeRestClient(credentials.BaseUrl, transport);
 
         // Try to skip the login if we have a stored token from the last time
         var storedAuth = await LoadStoredAuth(storage, cancellationToken).ConfigureAwait(false);
@@ -200,7 +193,7 @@ public static class Client
                 var kdfInfo = await GetKdfInfo(encryptedProfile.Email, rest, cancellationToken).ConfigureAwait(false);
 
                 // 4. Decrypt the profile and make a session
-                return DecryptProfileToSession(encryptedProfile, clientInfo.Password, kdfInfo, storage, rest, storedAuth.RefreshToken);
+                return DecryptProfileToSession(encryptedProfile, credentials.Password, kdfInfo, storage, rest, storedAuth.RefreshToken);
             }
             catch (TokenExpiredException)
             {
@@ -212,24 +205,28 @@ public static class Client
         }
 
         // Do full login
-        return await LogInApiFull(clientInfo, storage, rest, cancellationToken).ConfigureAwait(false);
+        return await LogInApiFull(credentials, storage, rest, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static Task<Session> LogInApiFull(
-        ClientInfoApi clientInfo,
+    internal static async Task<Session> LogInApiFull(
+        ApiKeyCredentials credentials,
         IAsyncSecureStorage storage,
         RestClient rest,
         CancellationToken cancellationToken
-    ) =>
-        LogInGeneric(
-            clientInfo.ClientId,
-            clientInfo.DeviceId,
-            clientInfo.Password,
-            new Dictionary<string, string> { ["client_secret"] = clientInfo.ClientSecret, ["grant_type"] = "client_credentials" },
-            storage,
-            rest,
-            cancellationToken
-        );
+    )
+    {
+        var deviceId = await LoadOrCreateDeviceId(storage, cancellationToken).ConfigureAwait(false);
+        return await LogInGeneric(
+                credentials.ClientId,
+                deviceId,
+                credentials.Password,
+                new Dictionary<string, string> { ["client_secret"] = credentials.ClientSecret, ["grant_type"] = "client_credentials" },
+                storage,
+                rest,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
 
     internal static Task<Session> LogInGeneric(
         string clientId,
@@ -885,6 +882,18 @@ public static class Client
     // Storage helpers
     //
 
+    // The storage may return "" for a missing key, so empty means missing
+    internal static async Task<string> LoadOrCreateDeviceId(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    {
+        var storedId = await storage.LoadString(DeviceIdKey, cancellationToken).ConfigureAwait(false);
+        if (!storedId.IsNullOrEmpty())
+            return storedId!;
+
+        var deviceId = GenerateRandomDeviceId();
+        await storage.StoreString(DeviceIdKey, deviceId, cancellationToken).ConfigureAwait(false);
+        return deviceId;
+    }
+
     private static async Task<Model.Auth?> LoadStoredAuth(IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
         var json = await storage.LoadString(AuthKey, cancellationToken).ConfigureAwait(false);
@@ -936,6 +945,7 @@ public static class Client
     private const string CliVersion = "2025.2.0";
 
     private const string AuthKey = "auth";
+    private const string DeviceIdKey = "device-id";
     private static readonly TimeSpan TokenRefreshThreshold = TimeSpan.FromMinutes(5);
 
     private static readonly string Platform = GetPlatform();

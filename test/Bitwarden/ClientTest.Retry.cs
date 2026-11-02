@@ -29,16 +29,15 @@ public partial class ClientTest
             HttpStatusCode.ServiceUnavailable,
             headers: new() { ["Retry-After"] = "120" }
         );
-        var clientInfo = new ClientInfoApi
+        var credentials = new ApiKeyCredentials
         {
             ClientId = "client-id",
             ClientSecret = "client-secret",
             Password = Password,
-            DeviceId = "device",
         };
 
         // Act
-        var exception = await Should.ThrowAsync<TemporaryServerErrorException>(() => Client.LogInApi(clientInfo, storage, flow, DefaultCt));
+        var exception = await Should.ThrowAsync<TemporaryServerErrorException>(() => Client.LogInApi(credentials, storage, flow, DefaultCt));
 
         // Assert
         exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
