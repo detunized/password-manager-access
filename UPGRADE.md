@@ -4,8 +4,8 @@
 
 ### .NET 10
 
-The package targets `net10.0` instead of `net8.0`, so apps have to target .NET 10 or newer. The
-package no longer depends on `System.Text.Json` and `System.Memory`, since .NET 10 includes both.
+The package targets `net10.0` instead of `net8.0`, so apps need .NET 10 or newer. It no longer
+depends on `System.Text.Json` and `System.Memory`.
 
 ### Bitwarden
 
@@ -14,17 +14,38 @@ Breaking change. `Client.Open` and `Client.LogIn` for the API key login take `Cl
 
 ```csharp
 // Before
-var vault = await Client.Open(new ClientInfoApi { ClientId = clientId, ClientSecret = clientSecret, Password = password, DeviceId = deviceId }, storage, cancellationToken);
+var vault = await Client.Open(
+    new ClientInfoApi
+    {
+        ClientId = clientId,
+        ClientSecret = clientSecret,
+        Password = password,
+        DeviceId = deviceId // <-- Removed in the new API
+    },
+    storage,
+    cancellationToken);
 
 // After
 var clientInfo = new ClientInfoApi { ClientId = clientId, ClientSecret = clientSecret, Password = password };
 var vault = await Client.Open(clientInfo, new Settings(), storage, cancellationToken);
 ```
 
-The library generates the device ID on the first login and keeps it in the storage, along with the
-tokens, as one JSON value under `state`. It moves the old `auth` value there and deletes it. Scope
-the storage to one account. The device ID an app used before isn't carried over, so the server sees
-a new device once.
+The library keeps the device ID and the tokens in the storage, as one JSON value under `state`, and
+moves the old `auth` value there. Scope the storage to one account. With an API key, the old device
+ID isn't carried over, so the server sees a new device once.
+
+### Custom HTTP handler
+
+`CommonSettings.Handler` sends all the requests through an `HttpMessageHandler`. Bitwarden takes it
+for the API key login.
+
+```csharp
+var settings = new Settings { Handler = handler };
+var vault = await Client.Open(clientInfo, settings, storage, cancellationToken);
+```
+
+The handler has to return 3xx responses and `Set-Cookie` headers as they are, since the library
+handles redirects and cookies itself. The library doesn't dispose it.
 
 ## To 36.0.0
 
