@@ -28,6 +28,34 @@ public partial class ClientTest
         storage.Values.ShouldBe(new Dictionary<string, string> { ["state"] = StateJson });
     }
 
+    [Fact]
+    public async Task LoadState_ignores_device_id_when_state_exists()
+    {
+        // Arrange
+        var storage = new MemoryStorage(new Dictionary<string, string> { ["state"] = StateJson });
+
+        // Act
+        var state = await Client.LoadState("app-id", storage, DefaultCt);
+
+        // Assert
+        state.DeviceId.ShouldBe("stored-id");
+        storage.Values.ShouldBe(new Dictionary<string, string> { ["state"] = StateJson });
+    }
+
+    [Fact]
+    public async Task LoadState_saves_device_id_in_new_state()
+    {
+        // Arrange
+        var storage = new MemoryStorage();
+
+        // Act
+        var state = await Client.LoadState("app-id", storage, DefaultCt);
+
+        // Assert
+        state.DeviceId.ShouldBe("app-id");
+        storage.Values["state"].ShouldContain("app-id");
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

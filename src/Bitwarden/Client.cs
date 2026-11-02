@@ -877,22 +877,26 @@ public static class Client
     //
 
     // Everything the library remembers is one JSON object under one key
-    internal static async Task<Model.State> LoadState(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    internal static Task<Model.State> LoadState(IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
+        LoadState(null, storage, cancellationToken);
+
+    // The device ID only goes into a new state. Once there's a state, the stored ID wins.
+    internal static async Task<Model.State> LoadState(string? deviceId, IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
         var json = await storage.LoadString(StateKey, cancellationToken).ConfigureAwait(false);
         if (RestClient.TryDeserialize<Model.State>(json ?? "", out var state))
             return state;
 
-        return await CreateState(storage, cancellationToken).ConfigureAwait(false);
+        return await CreateState(deviceId, storage, cancellationToken).ConfigureAwait(false);
     }
 
     // TODO: Remove the old "auth" key on 2027-02-02
-    internal static async Task<Model.State> CreateState(IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    internal static async Task<Model.State> CreateState(string? deviceId, IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
         var authJson = await storage.LoadString(AuthKey, cancellationToken).ConfigureAwait(false);
         RestClient.TryDeserialize<Model.Auth>(authJson ?? "", out var auth);
 
-        var state = new Model.State { DeviceId = GenerateRandomDeviceId(), Auth = auth };
+        var state = new Model.State { DeviceId = deviceId.IsNullOrEmpty() ? GenerateRandomDeviceId() : deviceId!, Auth = auth };
         await StoreState(state, storage, cancellationToken).ConfigureAwait(false);
 
         // Only after the state is saved, so nothing is lost if saving fails
