@@ -1,6 +1,6 @@
 # Upgrade notes
 
-## Next release
+## To 37.0.0
 
 ### .NET 10
 
