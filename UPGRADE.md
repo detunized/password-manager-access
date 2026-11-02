@@ -22,8 +22,9 @@ var vault = await Client.Open(credentials, new Settings(), storage, cancellation
 ```
 
 The library generates the device ID on the first login and keeps it in the storage, along with the
-tokens, so scope the storage to one account. To keep an existing device, store its ID under
-`device-id` before the first login.
+tokens, as one JSON value under `state`. It moves the old `auth` value there and deletes it. Scope
+the storage to one account. To keep an existing device, store its ID under `device-id` before the
+first login.
 
 ## To 36.0.0
 

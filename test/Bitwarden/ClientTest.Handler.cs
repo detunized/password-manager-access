@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Bitwarden;
@@ -72,7 +73,8 @@ public partial class ClientTest
         await act.ShouldThrowAsync<BadCredentialsException>();
 
         // Assert
-        handler.Body.ShouldContain($"deviceIdentifier={storage.Values["device-id"]}");
+        var state = JsonSerializer.Deserialize<Model.State>(storage.Values["state"])!;
+        handler.Body.ShouldContain($"deviceIdentifier={state.DeviceId}");
     }
 
     [Fact]

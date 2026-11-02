@@ -29,9 +29,9 @@ public static class Client
     // generated with GenerateRandomDeviceId on the first run and reused later on.
     public static string GenerateRandomDeviceId() => Guid.NewGuid().ToString();
 
-    // With ApiKeyCredentials the library generates the device ID on the first login and keeps it in the storage, along
-    // with the tokens, so scope the storage to one account. To keep an existing device, store its ID under "device-id"
-    // before the first login.
+    // The library keeps its state in the storage: the device ID it generates on the first login and the tokens from the
+    // last login. Scope the storage to one account. To keep an existing device, store its ID under "device-id" before
+    // the first login.
 
     //
     // Single shot methods
@@ -149,7 +149,7 @@ public static class Client
         if (await RefreshAuthToken(session, cancellationToken).ConfigureAwait(false))
             return;
 
-        await session.Storage.DeleteString(AuthKey, cancellationToken).ConfigureAwait(false);
+        await DeleteAuth(session.Storage, cancellationToken).ConfigureAwait(false);
         session.Rest.RemoveHeader("Authorization");
         session.RefreshToken = null;
 
@@ -178,7 +178,8 @@ public static class Client
         var rest = MakeRestClient(credentials.BaseUrl, transport);
 
         // Try to skip the login if we have a stored token from the last time
-        var storedAuth = await LoadStoredAuth(storage, cancellationToken).ConfigureAwait(false);
+        var state = await StateStorage.Load(storage, cancellationToken).ConfigureAwait(false);
+        var storedAuth = state.Auth;
         if (storedAuth != null && storedAuth.ExpiresAt > DateTime.UtcNow + TokenRefreshThreshold)
         {
             try
@@ -198,35 +199,32 @@ public static class Client
             catch (TokenExpiredException)
             {
                 // This token is no good anymore, delete it
-                await storage.DeleteString(AuthKey, cancellationToken).ConfigureAwait(false);
+                await DeleteAuth(storage, cancellationToken).ConfigureAwait(false);
 
                 // Fallthrough to full login
             }
         }
 
         // Do full login
-        return await LogInApiFull(credentials, storage, rest, cancellationToken).ConfigureAwait(false);
+        return await LogInApiFull(credentials, state.DeviceId, storage, rest, cancellationToken).ConfigureAwait(false);
     }
 
-    internal static async Task<Session> LogInApiFull(
+    internal static Task<Session> LogInApiFull(
         ApiKeyCredentials credentials,
+        string deviceId,
         IAsyncSecureStorage storage,
         RestClient rest,
         CancellationToken cancellationToken
-    )
-    {
-        var deviceId = await LoadOrCreateDeviceId(storage, cancellationToken).ConfigureAwait(false);
-        return await LogInGeneric(
-                credentials.ClientId,
-                deviceId,
-                credentials.Password,
-                new Dictionary<string, string> { ["client_secret"] = credentials.ClientSecret, ["grant_type"] = "client_credentials" },
-                storage,
-                rest,
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-    }
+    ) =>
+        LogInGeneric(
+            credentials.ClientId,
+            deviceId,
+            credentials.Password,
+            new Dictionary<string, string> { ["client_secret"] = credentials.ClientSecret, ["grant_type"] = "client_credentials" },
+            storage,
+            rest,
+            cancellationToken
+        );
 
     internal static Task<Session> LogInGeneric(
         string clientId,
@@ -882,32 +880,10 @@ public static class Client
     // Storage helpers
     //
 
-    // The storage may return "" for a missing key, so empty means missing
-    internal static async Task<string> LoadOrCreateDeviceId(IAsyncSecureStorage storage, CancellationToken cancellationToken)
-    {
-        var storedId = await storage.LoadString(DeviceIdKey, cancellationToken).ConfigureAwait(false);
-        if (!storedId.IsNullOrEmpty())
-            return storedId!;
-
-        var deviceId = GenerateRandomDeviceId();
-        await storage.StoreString(DeviceIdKey, deviceId, cancellationToken).ConfigureAwait(false);
-        return deviceId;
-    }
-
     private static async Task<Model.Auth?> LoadStoredAuth(IAsyncSecureStorage storage, CancellationToken cancellationToken)
     {
-        var json = await storage.LoadString(AuthKey, cancellationToken).ConfigureAwait(false);
-        if (json.IsNullOrEmpty())
-            return null;
-
-        try
-        {
-            return JsonSerializer.Deserialize<Model.Auth>(json);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
+        var state = await StateStorage.Load(storage, cancellationToken).ConfigureAwait(false);
+        return state.Auth;
     }
 
     private static Task StoreAuth(AuthInfo authInfo, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
@@ -923,7 +899,15 @@ public static class Client
         );
 
     private static Task StoreAuth(Model.Auth auth, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
-        storage.StoreString(AuthKey, JsonSerializer.Serialize(auth), cancellationToken);
+        UpdateAuth(auth, storage, cancellationToken);
+
+    private static Task DeleteAuth(IAsyncSecureStorage storage, CancellationToken cancellationToken) => UpdateAuth(null, storage, cancellationToken);
+
+    private static async Task UpdateAuth(Model.Auth? auth, IAsyncSecureStorage storage, CancellationToken cancellationToken)
+    {
+        var state = await StateStorage.Load(storage, cancellationToken).ConfigureAwait(false);
+        await StateStorage.Store(state with { Auth = auth }, storage, cancellationToken).ConfigureAwait(false);
+    }
 
     //
     // Private
@@ -944,8 +928,6 @@ public static class Client
     private const string AppName = "cli";
     private const string CliVersion = "2025.2.0";
 
-    private const string AuthKey = "auth";
-    private const string DeviceIdKey = "device-id";
     private static readonly TimeSpan TokenRefreshThreshold = TimeSpan.FromMinutes(5);
 
     private static readonly string Platform = GetPlatform();

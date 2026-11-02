@@ -23,7 +23,7 @@ public partial class ClientTest
     {
         // Arrange
         var storage = MakeStorage();
-        var originalAuth = storage.Values["auth"];
+        var originalState = storage.Values["state"];
         var flow = new RestFlow { UseSystemJson = true }.Get(
             "unavailable",
             HttpStatusCode.ServiceUnavailable,
@@ -42,7 +42,7 @@ public partial class ClientTest
         // Assert
         exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         exception.RetryAfter.ShouldBe(TimeSpan.FromSeconds(120));
-        storage.Values["auth"].ShouldBe(originalAuth);
+        storage.Values["state"].ShouldBe(originalState);
         flow.RequestCount.ShouldBe(1);
     }
 
@@ -53,7 +53,7 @@ public partial class ClientTest
     {
         // Arrange
         var storage = MakeStorage();
-        var originalAuth = storage.Values["auth"];
+        var originalState = storage.Values["state"];
         Exception error = timeout ? new TaskCanceledException("Timed out", new TimeoutException()) : new HttpRequestException("Network unavailable");
         var flow = new RestFlow { UseSystemJson = true }.Get("{}", HttpStatusCode.Unauthorized);
         for (var i = 0; i < 4; i++)
@@ -65,7 +65,7 @@ public partial class ClientTest
 
         // Assert
         exception.InnerException.ShouldBeSameAs(error);
-        storage.Values["auth"].ShouldBe(originalAuth);
+        storage.Values["state"].ShouldBe(originalState);
         session.RefreshToken.ShouldBe("refresh-token");
     }
 
@@ -78,7 +78,7 @@ public partial class ClientTest
     {
         // Arrange
         var storage = MakeStorage();
-        var originalAuth = storage.Values["auth"];
+        var originalState = storage.Values["state"];
         var session = MakeRetrySession(
             Client.MakeRestClient(
                 BaseUrl,
@@ -93,7 +93,7 @@ public partial class ClientTest
         await Should.ThrowAsync<InternalErrorException>(() => Client.DownloadVault(session, DefaultCt));
 
         // Assert
-        storage.Values["auth"].ShouldBe(originalAuth);
+        storage.Values["state"].ShouldBe(originalState);
         session.RefreshToken.ShouldBe("refresh-token");
     }
 
@@ -119,7 +119,7 @@ public partial class ClientTest
         await Should.ThrowAsync<Client.TokenExpiredException>(() => Client.DownloadVault(session, DefaultCt));
 
         // Assert
-        storage.Values.ShouldNotContainKey("auth");
+        ReadAuth(storage).ShouldBeNull();
         session.RefreshToken.ShouldBeNull();
         session.Rest.DefaultHeaders.ContainsKey("Authorization").ShouldBeFalse();
     }
@@ -129,7 +129,7 @@ public partial class ClientTest
     {
         // Arrange
         var storage = MakeStorage();
-        var originalAuth = storage.Values["auth"];
+        var originalState = storage.Values["state"];
         var flow = new RestFlow { UseSystemJson = true }.Get("{}", HttpStatusCode.Unauthorized);
         AddUnavailablePosts(flow);
         flow.Get("{}", HttpStatusCode.Unauthorized)
@@ -143,13 +143,13 @@ public partial class ClientTest
 
         // Act
         await Should.ThrowAsync<TemporaryServerErrorException>(() => Client.DownloadVault(session, DefaultCt));
-        var authAfterOutage = storage.Values["auth"];
+        var authAfterOutage = storage.Values["state"];
         var vault = await Client.DownloadVault(session, DefaultCt);
 
         // Assert
-        authAfterOutage.ShouldBe(originalAuth);
+        authAfterOutage.ShouldBe(originalState);
         vault.Accounts.ShouldBeEmpty();
-        ReadAuth(storage).AuthToken.ShouldBe("Bearer access-token");
+        ReadAuth(storage)!.AuthToken.ShouldBe("Bearer access-token");
         flow.RequestCount.ShouldBe(9);
     }
 
@@ -161,18 +161,22 @@ public partial class ClientTest
         new(
             new()
             {
-                ["auth"] = JsonSerializer.Serialize(
-                    new Model.Auth
+                ["state"] = JsonSerializer.Serialize(
+                    new Model.State
                     {
-                        AuthToken = "Bearer old-access-token",
-                        RefreshToken = "refresh-token",
-                        ExpiresAt = expired ? DateTime.UtcNow.AddHours(-1) : DateTime.UtcNow.AddHours(1),
+                        DeviceId = "device",
+                        Auth = new Model.Auth
+                        {
+                            AuthToken = "Bearer old-access-token",
+                            RefreshToken = "refresh-token",
+                            ExpiresAt = expired ? DateTime.UtcNow.AddHours(-1) : DateTime.UtcNow.AddHours(1),
+                        },
                     }
                 ),
             }
         );
 
-    private static Model.Auth ReadAuth(MemoryStorage storage) => JsonSerializer.Deserialize<Model.Auth>(storage.Values["auth"])!;
+    private static Model.Auth? ReadAuth(MemoryStorage storage) => JsonSerializer.Deserialize<Model.State>(storage.Values["state"])!.Auth;
 
     private static Session MakeRetrySession(RestClient rest, MemoryStorage storage)
     {

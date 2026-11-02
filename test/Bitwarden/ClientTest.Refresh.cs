@@ -44,7 +44,7 @@ public partial class ClientTest
         refreshed.ShouldBeTrue();
         session.RefreshToken.ShouldBe(expectedToken);
         rest.DefaultHeaders["Authorization"].ShouldBe("Bearer renewed-access-token");
-        var auth = JsonSerializer.Deserialize<Model.Auth>(storage.Values["auth"])!;
+        var auth = ReadAuth(storage)!;
         auth.RefreshToken.ShouldBe(expectedToken);
         auth.AuthToken.ShouldBe("Bearer renewed-access-token");
     }

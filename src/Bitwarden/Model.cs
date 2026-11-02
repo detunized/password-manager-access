@@ -280,6 +280,19 @@ internal static class Model
     // Secure storage
     //
 
+    // Everything the library keeps in the app's storage
+    internal record State
+    {
+        [JsonPropertyName("deviceId")]
+        public required string DeviceId { get; init; }
+
+        // Optional, as it's only present after a successful login, until the server rejects the tokens
+        [JsonPropertyName("auth")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public Auth? Auth { get; init; }
+    }
+
+    // The JSON names match the old "auth" value, so the old value parses with this type
     internal record Auth
     {
         [JsonPropertyName("authToken")]
@@ -290,6 +303,7 @@ internal static class Model
 
         // Optional, as it's only available in the SSO mode
         [JsonPropertyName("refreshToken")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? RefreshToken { get; init; }
     }
 }
