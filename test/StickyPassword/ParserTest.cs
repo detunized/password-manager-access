@@ -2,19 +2,18 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System.Collections.Generic;
-using System.IO;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.StickyPassword;
 using Xunit;
 
 namespace PasswordManagerAccess.Test.StickyPassword
 {
-    public class ParserTest
+    public class ParserTest : TestBase
     {
         [Fact]
         public void ParseAccounts_returns_accounts()
         {
-            var accounts = Parser.ParseAccounts(Db, Password, new DbProvider());
+            var accounts = Parser.ParseAccounts(Db, Password, new DbProvider(Db));
 
             Assert.NotEmpty(accounts);
             var a = accounts[0];
@@ -35,7 +34,7 @@ namespace PasswordManagerAccess.Test.StickyPassword
         public void ParseAccounts_throws_on_incorrect_password()
         {
             Exceptions.AssertThrowsBadCredentials(
-                () => Parser.ParseAccounts(Db, "incorrect password", new DbProvider()),
+                () => Parser.ParseAccounts(Db, "incorrect password", new DbProvider(Db)),
                 "Password verification failed"
             );
         }
@@ -65,11 +64,11 @@ namespace PasswordManagerAccess.Test.StickyPassword
             Assert.False(Parser.IsKeyCorrect(key, KeyVerification));
         }
 
-        private class DbProvider : ISqliteProvider
+        private class DbProvider(byte[] expectedDb) : ISqliteProvider
         {
             public void Open(byte[] db)
             {
-                Assert.Equal(Db, db);
+                Assert.Equal(expectedDb, db);
             }
 
             public void Close() { }
@@ -136,12 +135,7 @@ namespace PasswordManagerAccess.Test.StickyPassword
         //
 
         private const string Password = "Password123";
-        private const string FixtureDir = "StickyPassword/Fixtures/";
-
-        // TODO: This stuff is not really needed anymore.
-        private const string DbFilename = FixtureDir + "db.sqlite";
-        private const string CorruptedDbFilename = FixtureDir + "corrupted.sqlite";
-        private static readonly byte[] Db = File.ReadAllBytes(DbFilename);
+        private byte[] Db => GetBinaryFixture("db", "sqlite");
         private static readonly byte[] CorruptedDb = "not an sqlite databate".ToBytes();
 
         // The actual bytes from the user database
