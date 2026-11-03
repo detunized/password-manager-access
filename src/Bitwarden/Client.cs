@@ -864,7 +864,7 @@ public static class Client
     {
         try
         {
-            return JsonSerializer.Deserialize<Model.Error>(response.Content ?? "{}");
+            return JsonSerializer.Deserialize<Model.Error>(response.Content ?? "{}", JsonOptions.Default);
         }
         catch (JsonException)
         {
@@ -906,7 +906,7 @@ public static class Client
     }
 
     private static Task StoreState(Model.State state, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
-        storage.StoreString(StateKey, JsonSerializer.Serialize(state), cancellationToken);
+        storage.StoreString(StateKey, JsonSerializer.Serialize(state, JsonOptions.Default), cancellationToken);
 
     private static Task StoreAuth(AuthInfo authInfo, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
         StoreAuth(

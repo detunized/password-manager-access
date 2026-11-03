@@ -585,7 +585,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
         {
             // Arrange
             var itemJson = GetFixture(fixtureName);
-            var itemModel = JsonSerializer.Deserialize<Model.Item>(itemJson);
+            var itemModel = JsonSerializer.Deserialize<Model.Item>(itemJson, JsonOptions.Default);
 
             // Simulate no folder situation
             if (!haveItemFolder)
@@ -598,7 +598,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
             var itemId = itemModel.Id;
 
             var rest = new RestFlow { UseSystemJson = true }
-                .Get(JsonSerializer.Serialize(itemModel))
+                .Get(JsonSerializer.Serialize(itemModel, JsonOptions.Default))
                 .ExpectUrl($"/ciphers/{itemId}/details");
 
             // Simulate no cached folders situation
@@ -736,7 +736,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
 
         private Model.Vault LoadVaultFixture(string name = "vault")
         {
-            return JsonSerializer.Deserialize<Model.Vault>(GetFixture(name));
+            return JsonSerializer.Deserialize<Model.Vault>(GetFixture(name), JsonOptions.Default);
         }
 
         //

@@ -171,12 +171,14 @@ public partial class ClientTest
                             RefreshToken = "refresh-token",
                             ExpiresAt = expired ? DateTime.UtcNow.AddHours(-1) : DateTime.UtcNow.AddHours(1),
                         },
-                    }
+                    },
+                    JsonOptions.Default
                 ),
             }
         );
 
-    private static Model.Auth? ReadAuth(MemoryStorage storage) => JsonSerializer.Deserialize<Model.State>(storage.Values["state"])!.Auth;
+    private static Model.Auth? ReadAuth(MemoryStorage storage) =>
+        JsonSerializer.Deserialize<Model.State>(storage.Values["state"], JsonOptions.Default)!.Auth;
 
     private static Session MakeRetrySession(RestClient rest, MemoryStorage storage)
     {
@@ -202,7 +204,8 @@ public partial class ClientTest
             {
                 Email = Email,
                 Key = $"2.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}|{Convert.ToBase64String(mac)}",
-            }
+            },
+            JsonOptions.Default
         );
     }
 
@@ -214,7 +217,8 @@ public partial class ClientTest
                 Ciphers = [],
                 Folders = [],
                 Collections = [],
-            }
+            },
+            JsonOptions.Default
         );
 
     //

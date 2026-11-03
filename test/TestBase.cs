@@ -39,7 +39,9 @@ namespace PasswordManagerAccess.Test
         public T ParseFixture<T>(string name, bool useSystemJson = false)
         {
             var fixture = GetFixture(name, "json");
-            return useSystemJson ? System.Text.Json.JsonSerializer.Deserialize<T>(fixture) : JsonConvert.DeserializeObject<T>(fixture);
+            return useSystemJson
+                ? System.Text.Json.JsonSerializer.Deserialize<T>(fixture, JsonOptions.Default)
+                : JsonConvert.DeserializeObject<T>(fixture);
         }
 
         //

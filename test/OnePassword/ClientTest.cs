@@ -42,7 +42,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var keychain = new Keychain(
                 new AesKey("x4ouqoqyhcnqojrgubso4hsdga", "ce92c6d1af345c645211ad49692b22338d128d974e3b6718c868e02776c873a9".DecodeHex())
             );
-            var accountInfo = JsonSerializer.Deserialize<Model.AccountInfo>(GetFixture("get-account-info-response"));
+            var accountInfo = JsonSerializer.Deserialize<Model.AccountInfo>(GetFixture("get-account-info-response"), JsonOptions.Default);
             var vault = accountInfo.Vaults.First(x => x.Id == "ru74fjxlkipzzctorwj4icrj2a");
             var vaultInfo = new VaultInfo(vault.Id, Encrypted.Parse(vault.Attributes), Encrypted.Parse(vault.Access[0].EncryptedKey), keychain);
             var session = new Session(TestData.Credentials, keychain, TestData.SessionKey, rest)
@@ -72,7 +72,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var keychain = new Keychain(
                 new AesKey("x4ouqoqyhcnqojrgubso4hsdga", "ce92c6d1af345c645211ad49692b22338d128d974e3b6718c868e02776c873a9".DecodeHex())
             );
-            var accountInfo = JsonSerializer.Deserialize<Model.AccountInfo>(GetFixture("get-account-info-response"));
+            var accountInfo = JsonSerializer.Deserialize<Model.AccountInfo>(GetFixture("get-account-info-response"), JsonOptions.Default);
             var vault = accountInfo.Vaults.First(x => x.Id == "ru74fjxlkipzzctorwj4icrj2a");
             var vaultInfo = new VaultInfo(vault.Id, Encrypted.Parse(vault.Attributes), Encrypted.Parse(vault.Access[0].EncryptedKey), keychain);
             var session = new Session(TestData.Credentials, keychain, TestData.SessionKey, rest)
@@ -366,7 +366,8 @@ namespace PasswordManagerAccess.Test.OnePassword
                     "totp": { "enabled": true },
                     "dsecret": { "enabled": true }
                 }
-                """
+                """,
+                JsonOptions.Default
             );
 
             // Act
@@ -386,7 +387,8 @@ namespace PasswordManagerAccess.Test.OnePassword
                 {
                     "totp": { "enabled": true }
                 }
-                """
+                """,
+                JsonOptions.Default
             );
 
             // Act
@@ -408,7 +410,8 @@ namespace PasswordManagerAccess.Test.OnePassword
                     "totp": { "enabled": true },
                     "dsecret": { "enabled": false }
                 }
-                """
+                """,
+                JsonOptions.Default
             );
 
             // Act
@@ -432,7 +435,8 @@ namespace PasswordManagerAccess.Test.OnePassword
                     "totp": { "enabled": true },
                     "webAuthn": { "enabled": true }
                 }
-                """
+                """,
+                JsonOptions.Default
             );
 
             // Act
@@ -984,7 +988,7 @@ namespace PasswordManagerAccess.Test.OnePassword
         private string EncryptBytes(byte[] bytes)
         {
             var encrypted = TestData.SessionKey.Encrypt(bytes);
-            return JsonSerializer.Serialize(encrypted.ToDictionary());
+            return JsonSerializer.Serialize(encrypted.ToDictionary(), JsonOptions.Default);
         }
 
         private static AsymmetricKeyParameter ParseOpenSshPrivateKey(string privateKey)

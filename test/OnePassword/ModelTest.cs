@@ -3,6 +3,7 @@
 
 using System;
 using System.Text.Json;
+using PasswordManagerAccess.Common;
 using PasswordManagerAccess.OnePassword;
 using Xunit;
 
@@ -17,7 +18,7 @@ namespace PasswordManagerAccess.Test.OnePassword
             var json = GetFixture("vault-item-with-lots-of-fields");
 
             // Act
-            var details = JsonSerializer.Deserialize<Model.VaultItemDetails>(json);
+            var details = JsonSerializer.Deserialize<Model.VaultItemDetails>(json, JsonOptions.Default);
 
             // Assert
             Assert.Equal(2, details.Sections!.Length);

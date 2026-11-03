@@ -886,12 +886,12 @@ namespace PasswordManagerAccess.Common
 
         private string SerializeToJson<T>(T value)
         {
-            return UseSystemJson ? System.Text.Json.JsonSerializer.Serialize(value) : JsonConvert.SerializeObject(value);
+            return UseSystemJson ? System.Text.Json.JsonSerializer.Serialize(value, JsonOptions.Default) : JsonConvert.SerializeObject(value);
         }
 
         private T DeserializeFromJson<T>(string json)
         {
-            return UseSystemJson ? System.Text.Json.JsonSerializer.Deserialize<T>(json) : JsonConvert.DeserializeObject<T>(json);
+            return UseSystemJson ? System.Text.Json.JsonSerializer.Deserialize<T>(json, JsonOptions.Default) : JsonConvert.DeserializeObject<T>(json);
         }
 
         //
@@ -910,7 +910,7 @@ namespace PasswordManagerAccess.Common
         {
             try
             {
-                result = System.Text.Json.JsonSerializer.Deserialize<T>(json);
+                result = System.Text.Json.JsonSerializer.Deserialize<T>(json, JsonOptions.Default);
                 error = null;
                 return result != null;
             }

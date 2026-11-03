@@ -557,7 +557,7 @@ public partial class ClientTest : TestBase
         var storage = new MemoryStorage();
         var ui = new Ui();
         var transport = FullLogin(new RestFlow(), ["twofactor"], mfa: 1)
-            .Post(JsonSerializer.Serialize(new { Code = 1000, Scopes = scopes }))
+            .Post(JsonSerializer.Serialize(new { Code = 1000, Scopes = scopes }, JsonOptions.Default))
             .ExpectUrl("/auth/v4/2fa")
             .ExpectContent("\"TwoFactorCode\":\"123456\"");
         Keys(transport, "access");
@@ -1366,7 +1366,7 @@ public partial class ClientTest : TestBase
                         var clientProof = Srp.ExpandHash(Srp.Concat(clientEphemeralBytes, serverEphemeralBytes, sharedSecretBytes));
                         body["ClientProof"]!.GetValue<string>().ShouldBe(Convert.ToBase64String(clientProof));
                         var serverProof = Srp.ExpandHash(Srp.Concat(clientEphemeralBytes, clientProof, sharedSecretBytes));
-                        return JsonSerializer.Serialize(new { Code = 1000, ServerProof = Convert.ToBase64String(serverProof) });
+                        return JsonSerializer.Serialize(new { Code = 1000, ServerProof = Convert.ToBase64String(serverProof) }, JsonOptions.Default);
                     }
                 )
             )
@@ -1411,13 +1411,14 @@ public partial class ClientTest : TestBase
                         RefreshToken = prefix + "refresh",
                         ExpiresAt = expiresAt ?? Os.UnixSeconds() + ExpiresIn,
                         Scopes = scopes,
-                    }
+                    },
+                    JsonOptions.Default
                 ),
             }
         );
 
     internal static Model.AuthSession SavedSession(MemoryStorage storage) =>
-        JsonSerializer.Deserialize<Model.AuthSession>(storage.Values[Client.SessionStorageKey])!;
+        JsonSerializer.Deserialize<Model.AuthSession>(storage.Values[Client.SessionStorageKey], JsonOptions.Default)!;
 
     internal static string AuthResponse(string[] scopes, string prefix = "", int mfa = 0, bool includeScopes = true)
     {
@@ -1435,7 +1436,7 @@ public partial class ClientTest : TestBase
         if (includeScopes)
             response["Scopes"] = scopes;
 
-        return JsonSerializer.Serialize(response);
+        return JsonSerializer.Serialize(response, JsonOptions.Default);
     }
 
     internal const int ExpiresIn = 86400;

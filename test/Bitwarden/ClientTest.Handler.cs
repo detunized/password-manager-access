@@ -73,7 +73,7 @@ public partial class ClientTest
         await act.ShouldThrowAsync<BadCredentialsException>();
 
         // Assert
-        var state = JsonSerializer.Deserialize<Model.State>(storage.Values["state"])!;
+        var state = JsonSerializer.Deserialize<Model.State>(storage.Values["state"], JsonOptions.Default)!;
         handler.Body.ShouldContain($"deviceIdentifier={state.DeviceId}");
     }
 

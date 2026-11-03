@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Text.Json;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Bitwarden;
+using PasswordManagerAccess.Common;
 using Shouldly;
 using Xunit;
 
@@ -31,7 +32,7 @@ public partial class ClientTest
             token["refresh_token"] = replacementToken;
 
         var flow = new RestFlow { UseSystemJson = true }
-            .Post(JsonSerializer.Serialize(token))
+            .Post(JsonSerializer.Serialize(token, JsonOptions.Default))
             .ExpectUrl(BaseUrl + "/identity/connect/token")
             .ExpectContent("refresh_token=existing-refresh-token");
         var rest = flow.ToRestClient(BaseUrl);

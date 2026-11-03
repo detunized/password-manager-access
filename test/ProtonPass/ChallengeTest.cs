@@ -5,6 +5,7 @@
 
 using System;
 using System.Text.Json;
+using PasswordManagerAccess.Common;
 using PasswordManagerAccess.ProtonPass;
 using Shouldly;
 using Xunit;
@@ -21,7 +22,7 @@ public class ChallengeTest
         var now = new DateTimeOffset(2026, 9, 25, 12, 0, 0, TimeSpan.Zero);
 
         // Act
-        var json = JsonSerializer.Serialize(Challenge.CreateDeviceFrame(true, zone, now));
+        var json = JsonSerializer.Serialize(Challenge.CreateDeviceFrame(true, zone, now), JsonOptions.Default);
 
         // Assert
         json.ShouldBe(

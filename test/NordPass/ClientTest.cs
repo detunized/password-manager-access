@@ -215,7 +215,7 @@ public partial class ClientTest : TestBase
         // Assert
         vault.Accounts.Length.ShouldBe(6);
 
-        var storedAuth = JsonSerializer.Deserialize<JsonElement>(storage.Values["auth"]);
+        var storedAuth = JsonSerializer.Deserialize<JsonElement>(storage.Values["auth"], JsonOptions.Default);
         storedAuth.GetProperty("accessToken").GetString().ShouldBe(RenewedAccessToken);
         storedAuth.GetProperty("refreshToken").GetString().ShouldBe(RenewedRefreshToken);
     }
@@ -957,7 +957,7 @@ public partial class ClientTest : TestBase
             refreshToken = "refresh-token",
             refreshExpiresAt = refreshTokenValid ? now.AddDays(30) : now.AddDays(-1),
         };
-        await ((IAsyncSecureStorage)storage).StoreString("auth", JsonSerializer.Serialize(auth), CancellationToken.None);
+        await ((IAsyncSecureStorage)storage).StoreString("auth", JsonSerializer.Serialize(auth, JsonOptions.Default), CancellationToken.None);
         return storage;
     }
 

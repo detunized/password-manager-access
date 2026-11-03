@@ -385,7 +385,7 @@ public static class Client
 
         try
         {
-            var error = JsonSerializer.Deserialize<Model.ApiErrorResponse>(textResponse.Content);
+            var error = JsonSerializer.Deserialize<Model.ApiErrorResponse>(textResponse.Content, JsonOptions.Default);
             return error?.Errors?.Code is 1000 or 1001;
         }
         catch (JsonException)
@@ -562,14 +562,14 @@ public static class Client
         var outerJson = DecryptItemValue(valueKey, item.Value.Decode64());
 
         var wrapper =
-            JsonSerializer.Deserialize<Model.DecryptedItemWrapper>(outerJson)
+            JsonSerializer.Deserialize<Model.DecryptedItemWrapper>(outerJson, JsonOptions.Default)
             ?? throw new InternalErrorException("Failed to parse decrypted item wrapper");
 
         if (wrapper.Type != "password")
             return null;
 
         var parsed =
-            JsonSerializer.Deserialize<Model.DecryptedPassword>(wrapper.Value)
+            JsonSerializer.Deserialize<Model.DecryptedPassword>(wrapper.Value, JsonOptions.Default)
             ?? throw new InternalErrorException("Failed to parse decrypted password value");
 
         if (parsed.DeletedAt != null)
@@ -610,7 +610,7 @@ public static class Client
         var secretValueKey = DecryptValueKey(secretKeys.Public, secretKeys.Private, item.EncryptedSecretKey!.Decode64());
         var secretJson = DecryptItemValue(secretValueKey, item.EncryptedSecret!.Decode64());
 
-        return JsonSerializer.Deserialize<Model.DecryptedPassword>(secretJson);
+        return JsonSerializer.Deserialize<Model.DecryptedPassword>(secretJson, JsonOptions.Default);
     }
 
     internal static CustomField ParseCustomField(Model.DecryptedCustomField field) =>
@@ -624,10 +624,10 @@ public static class Client
         var valueKey = DecryptValueKey(folderX25519PublicKey, folderX25519PrivateKey, folder.EncryptedValueKey.Decode64());
         var outerJson = DecryptItemValue(valueKey, folder.Value.Decode64());
         var wrapper =
-            JsonSerializer.Deserialize<Model.DecryptedItemWrapper>(outerJson)
+            JsonSerializer.Deserialize<Model.DecryptedItemWrapper>(outerJson, JsonOptions.Default)
             ?? throw new InternalErrorException("Failed to parse decrypted folder wrapper");
         var parsed =
-            JsonSerializer.Deserialize<Model.DecryptedFolder>(wrapper.Value)
+            JsonSerializer.Deserialize<Model.DecryptedFolder>(wrapper.Value, JsonOptions.Default)
             ?? throw new InternalErrorException("Failed to parse decrypted folder value");
         return parsed.Title ?? "";
     }
@@ -672,7 +672,7 @@ public static class Client
 
         try
         {
-            return JsonSerializer.Deserialize<Model.StoredAuth>(json);
+            return JsonSerializer.Deserialize<Model.StoredAuth>(json, JsonOptions.Default);
         }
         catch (JsonException)
         {
@@ -690,7 +690,8 @@ public static class Client
                     ExpiresAt = tokenInfo.ExpiresAt,
                     RefreshToken = tokenInfo.RefreshToken,
                     RefreshExpiresAt = tokenInfo.RefreshExpiresAt,
-                }
+                },
+                JsonOptions.Default
             ),
             cancellationToken
         );

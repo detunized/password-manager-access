@@ -73,7 +73,7 @@ public partial class ClientTest
 
         // Assert
         vault.Accounts.Length.ShouldBe(6);
-        var auth = JsonSerializer.Deserialize<JsonElement>(storage.Values["auth"]);
+        var auth = JsonSerializer.Deserialize<JsonElement>(storage.Values["auth"], JsonOptions.Default);
         auth.GetProperty("accessToken").GetString().ShouldBe(RenewedAccessToken);
         auth.GetProperty("refreshToken").GetString().ShouldBe(RenewedRefreshToken);
         flow.RequestCount.ShouldBe(7);

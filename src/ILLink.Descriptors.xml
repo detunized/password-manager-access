@@ -1,0 +1,4 @@
+<linker>
+  <!-- Newtonsoft.Json and System.Text.Json create the models with reflection, so trimmed apps keep the whole library -->
+  <assembly fullname="PasswordManagerAccess" preserve="all" />
+</linker>

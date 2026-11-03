@@ -723,7 +723,7 @@ namespace PasswordManagerAccess.ProtonPass
             Model.AuthSession? session;
             try
             {
-                session = JsonSerializer.Deserialize<Model.AuthSession>(json);
+                session = JsonSerializer.Deserialize<Model.AuthSession>(json, JsonOptions.Default);
             }
             catch (JsonException)
             {
@@ -742,7 +742,11 @@ namespace PasswordManagerAccess.ProtonPass
         }
 
         internal static Task StoreSession(Model.AuthSession? session, IAsyncSecureStorage storage, CancellationToken cancellationToken) =>
-            storage.StoreString(SessionStorageKey, session == null ? null : JsonSerializer.Serialize(session), cancellationToken);
+            storage.StoreString(
+                SessionStorageKey,
+                session == null ? null : JsonSerializer.Serialize(session, JsonOptions.Default),
+                cancellationToken
+            );
 
         internal static async Task<Model.Session> RequestNewAuthSession(ClientProfile profile, RestClient rest, CancellationToken cancellationToken)
         {

@@ -213,7 +213,7 @@ namespace PasswordManagerAccess.OnePassword
             Model.ServiceAccountToken parsed;
             try
             {
-                parsed = JsonSerializer.Deserialize<Model.ServiceAccountToken>(token.Substring(4).Decode64Loose().ToUtf8());
+                parsed = JsonSerializer.Deserialize<Model.ServiceAccountToken>(token.Substring(4).Decode64Loose().ToUtf8(), JsonOptions.Default);
             }
             catch (JsonException e)
             {
@@ -1185,7 +1185,7 @@ namespace PasswordManagerAccess.OnePassword
         {
             try
             {
-                var error = JsonSerializer.Deserialize<Model.Error>(response);
+                var error = JsonSerializer.Deserialize<Model.Error>(response, JsonOptions.Default);
                 switch (error.Code)
                 {
                     case 102:
@@ -1203,7 +1203,7 @@ namespace PasswordManagerAccess.OnePassword
 
             try
             {
-                var reason = JsonSerializer.Deserialize<Model.FailureReason>(response).Reason;
+                var reason = JsonSerializer.Deserialize<Model.FailureReason>(response, JsonOptions.Default).Reason;
                 if (!reason.IsNullOrEmpty())
                     return new InternalErrorException($"The server responded with the failure reason: '{reason}'");
             }
@@ -1249,7 +1249,7 @@ namespace PasswordManagerAccess.OnePassword
             CancellationToken cancellationToken
         )
         {
-            var payload = JsonSerializer.Serialize(parameters);
+            var payload = JsonSerializer.Serialize(parameters, JsonOptions.Default);
             var encryptedPayload = sessionKey.Encrypt(payload.ToBytes());
 
             var response = await rest.PostJsonAsync<T>(endpoint, encryptedPayload.ToDictionary(), cancellationToken).ConfigureAwait(false);
@@ -1271,7 +1271,7 @@ namespace PasswordManagerAccess.OnePassword
 
             try
             {
-                return JsonSerializer.Deserialize<T>(plaintext);
+                return JsonSerializer.Deserialize<T>(plaintext, JsonOptions.Default);
             }
             catch (JsonException e)
             {
