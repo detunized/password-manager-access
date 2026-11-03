@@ -23,7 +23,7 @@ namespace PasswordManagerAccess.Test.Common
     // TODO: Test redirects
     public partial class RestClientTest
     {
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void IsSuccessful_is_false_on_null_data()
         {
             var response = Serve("").Get<object>(Url);
@@ -37,6 +37,8 @@ namespace PasswordManagerAccess.Test.Common
         [InlineData(true)]
         public async Task MakeRequest_stops_at_non_http_redirect_and_surfaces_target_via_RequestUri(bool async)
         {
+            Assert.SkipWhen(!async && OperatingSystem.IsBrowser(), SyncRequests);
+
             // Arrange
             const string deepLink = "myapp://done?code=42";
             var rest = ServeRedirectChain(
@@ -54,7 +56,7 @@ namespace PasswordManagerAccess.Test.Common
             response.RequestUri.Query.ShouldBe("?code=42");
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void MakeRequest_follows_http_redirects_to_final_2xx_response()
         {
             // Arrange
@@ -201,7 +203,7 @@ namespace PasswordManagerAccess.Test.Common
         // GET
         //
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_works()
         {
             var response = Serve("yo").Get(Url);
@@ -210,13 +212,13 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal("yo", response.Content);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_sets_url()
         {
             InRequest(rest => rest.Get(Url), request => Assert.Equal(Url, request.RequestUri.AbsoluteUri));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_sends_headers()
         {
             InRequest(
@@ -225,13 +227,13 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_sends_cookies()
         {
             InRequest(rest => rest.Get(Url, cookies: TestCookies), request => Assert.Equal([TestCookieHeader], request.Headers.GetValues("Cookie")));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_decodes_json()
         {
             var response = Serve("""{"Key":"k","Value":"v"}""").Get<KeyValuePair<string, string>>(Url);
@@ -240,7 +242,7 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(new KeyValuePair<string, string>("k", "v"), response.Data);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_returns_binary_content()
         {
             var content = "binary".ToBytes();
@@ -249,7 +251,7 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(content, response.Content);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_returns_response_headers()
         {
             var response = Serve("", ResponseHeaders).Get(Url);
@@ -261,7 +263,7 @@ namespace PasswordManagerAccess.Test.Common
         // POST JSON/form
         //
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_sends_json_headers()
         {
             InRequest(
@@ -270,7 +272,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_encodes_json()
         {
             InRequest(
@@ -279,25 +281,25 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_with_NoParameters_sends_empty_object()
         {
             InRequest(rest => rest.PostJson(Url, RestClient.NoParameters), request => Assert.Equal("{}", request.Content.ReadAsStringAsync().Result));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_with_JsonBlank_sends_blank()
         {
             InRequest(rest => rest.PostJson(Url, RestClient.JsonBlank), request => Assert.Equal("", request.Content.ReadAsStringAsync().Result));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_with_JsonNull_sends_null()
         {
             InRequest(rest => rest.PostJson(Url, RestClient.JsonNull), request => Assert.Equal("null", request.Content.ReadAsStringAsync().Result));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostForm_sends_form_headers()
         {
             InRequest(
@@ -306,7 +308,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_encodes_form()
         {
             InRequest(
@@ -315,7 +317,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_returns_response_headers()
         {
             var response = Serve("", ResponseHeaders).PostJson(Url, RestClient.NoParameters);
@@ -323,7 +325,7 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(ResponseHeaders, response.Headers);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostJson_decodes_json()
         {
             var response = Serve("""{"Key":"k","Value":"v"}""").PostJson<KeyValuePair<string, string>>(Url, RestClient.NoParameters);
@@ -332,7 +334,7 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(new KeyValuePair<string, string>("k", "v"), response.Data);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PostRaw_sends_content_as_is()
         {
             var content = "blah-blah...";
@@ -343,7 +345,7 @@ namespace PasswordManagerAccess.Test.Common
         // PUT
         //
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_works()
         {
             var response = Serve("yo").Put(Url);
@@ -352,13 +354,13 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal("yo", response.Content);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_sets_url()
         {
             InRequest(rest => rest.Put(Url), request => Assert.Equal(Url, request.RequestUri.AbsoluteUri));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_sends_headers()
         {
             InRequest(
@@ -367,7 +369,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_sends_cookies()
         {
             InRequest(
@@ -376,7 +378,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_decodes_json()
         {
             var response = Serve("""{"Key":"k","Value":"v"}""").Put<KeyValuePair<string, string>>(Url);
@@ -385,7 +387,7 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(new KeyValuePair<string, string>("k", "v"), response.Data);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_returns_response_headers()
         {
             var response = Serve("", ResponseHeaders).Put(Url);
@@ -397,7 +399,7 @@ namespace PasswordManagerAccess.Test.Common
         // PUT JSON
         //
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_sends_json_headers()
         {
             InRequest(
@@ -406,7 +408,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_encodes_json()
         {
             InRequest(
@@ -415,25 +417,25 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_with_NoParameters_sends_empty_object()
         {
             InRequest(rest => rest.PutJson(Url, RestClient.NoParameters), request => Assert.Equal("{}", request.Content.ReadAsStringAsync().Result));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_with_JsonBlank_sends_blank()
         {
             InRequest(rest => rest.PutJson(Url, RestClient.JsonBlank), request => Assert.Equal("", request.Content.ReadAsStringAsync().Result));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_with_JsonNull_sends_null()
         {
             InRequest(rest => rest.PutJson(Url, RestClient.JsonNull), request => Assert.Equal("null", request.Content.ReadAsStringAsync().Result));
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_returns_response_headers()
         {
             var response = Serve("", ResponseHeaders).PutJson(Url, RestClient.NoParameters);
@@ -441,7 +443,7 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(ResponseHeaders, response.Headers);
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void PutJson_decodes_json()
         {
             var response = Serve("""{"Key":"k","Value":"v"}""").PutJson<KeyValuePair<string, string>>(Url, RestClient.NoParameters);
@@ -513,7 +515,7 @@ namespace PasswordManagerAccess.Test.Common
         // Here we test every request type (GET, POST, PUT) only once to make sure all requests are
         // going through a signer. Other signer features we test only on GET to make things brief.
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_request_is_signed_with_extra_headers()
         {
             InRequest(
@@ -529,7 +531,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Post_request_is_signed_with_extra_headers()
         {
             InRequest(
@@ -545,7 +547,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_request_is_signed_with_extra_headers()
         {
             InRequest(
@@ -561,7 +563,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Signer_can_remove_headers()
         {
             InRequest(
@@ -571,7 +573,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Signer_can_modify_headers()
         {
             InRequest(
@@ -581,7 +583,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_sends_default_headers()
         {
             InRequest(
@@ -594,7 +596,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Get_sends_default_cookies()
         {
             InRequest(
@@ -607,7 +609,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Post_sends_default_headers()
         {
             InRequest(
@@ -620,7 +622,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Post_sends_default_cookies()
         {
             InRequest(
@@ -633,7 +635,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_sends_default_headers()
         {
             InRequest(
@@ -646,7 +648,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Put_sends_default_cookies()
         {
             InRequest(
@@ -659,7 +661,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Request_headers_override_default_headers()
         {
             InRequest(
@@ -672,7 +674,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Request_cookies_override_default_cookies()
         {
             InRequest(
@@ -685,7 +687,7 @@ namespace PasswordManagerAccess.Test.Common
             );
         }
 
-        [Fact]
+        [NotInBrowserFact(SyncRequests)]
         public void Signer_modifies_default_headers()
         {
             InRequest(
@@ -880,6 +882,7 @@ namespace PasswordManagerAccess.Test.Common
         //
 
         private const string Url = "https://example.com/";
+        private const string SyncRequests = "Synchronous requests are not supported in the browser";
         private static readonly IRequestSigner NoSigner = null;
 
         private const string TestHeaderName = "header-name";

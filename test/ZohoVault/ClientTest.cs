@@ -899,7 +899,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             Client.LoadOAuthTokens(storage).AccessToken.ShouldBe("1004.refreshed_access.789");
         }
 
-        [Fact]
+        [NotInBrowserFact("OAuth login is not supported in the browser")]
         public void RunDeviceFlowAndStore_returns_fresh_tokens_and_persists_them()
         {
             // Arrange -- empty storage triggers a first-time device flow
@@ -917,7 +917,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             saved.RefreshToken.ShouldBe("1004.refresh_token_xyz.456");
         }
 
-        [Fact]
+        [NotInBrowserFact("OAuth login is not supported in the browser")]
         public void RunDeviceFlowAndStore_throws_when_user_cancels_before_approval()
         {
             // Arrange -- device code issued, then the UI returns without waiting. No poll is expected.
@@ -987,7 +987,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             ui.PresentedUrl.ShouldBeNull();
         }
 
-        [Fact]
+        [NotInBrowserFact("OAuth login is not supported in the browser")]
         public void LogIn_via_oauth_falls_to_device_flow_when_both_cached_and_refreshed_are_rejected()
         {
             // Arrange -- cached rejected, refresh produces a token the server also rejects.
@@ -1018,7 +1018,7 @@ namespace PasswordManagerAccess.Test.ZohoVault
             ui.PresentedUrl.ShouldStartWith("https://accounts.zoho.com/oauth/v3/device/setCode");
         }
 
-        [Fact]
+        [NotInBrowserFact("OAuth login is not supported in the browser")]
         public void LogIn_via_oauth_throws_without_prompting_twice_when_device_flow_token_is_rejected()
         {
             // Arrange -- storage is empty, device flow runs, but the fresh token is rejected too.

@@ -26,7 +26,7 @@ public class BouncyCastleAesTest
         plaintext.ShouldBe(Plaintext);
     }
 
-    [Theory]
+    [NotInBrowserTheory("System AES is not available in the browser")]
     [InlineData(CipherMode.CBC, PaddingMode.PKCS7, 0)]
     [InlineData(CipherMode.CBC, PaddingMode.PKCS7, 1)]
     [InlineData(CipherMode.CBC, PaddingMode.PKCS7, 15)]
@@ -60,7 +60,7 @@ public class BouncyCastleAesTest
     }
 
     // Kdbx AES-KDF works like this and ignores the returned count
-    [Theory]
+    [NotInBrowserTheory("System AES is not available in the browser")]
     [InlineData(PaddingMode.None)]
     [InlineData(PaddingMode.PKCS7)]
     public void TransformBlock_encrypts_ecb_block_in_place(PaddingMode padding)
@@ -87,7 +87,7 @@ public class BouncyCastleAesTest
         block.ShouldBe(expected);
     }
 
-    [Theory]
+    [NotInBrowserTheory("System AES is not available in the browser")]
     [InlineData(PaddingMode.None)]
     [InlineData(PaddingMode.PKCS7)]
     public void TransformBlock_returns_same_counts_as_system_decryptor(PaddingMode padding)

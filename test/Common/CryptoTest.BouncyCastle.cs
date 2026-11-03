@@ -64,7 +64,7 @@ public partial class CryptoTest
         plaintext.ShouldBe(RsaPlaintext.ToBytes());
     }
 
-    [Theory]
+    [NotInBrowserTheory("System RSA is not available in the browser")]
     [InlineData("pkcs1", 1024)]
     [InlineData("sha1", 2048)]
     [InlineData("sha256", 2048)]
