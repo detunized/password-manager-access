@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
+using Org.BouncyCastle.Crypto.Parameters;
 using PasswordManagerAccess.Common;
 using Shouldly;
 using Xunit;
@@ -266,6 +267,24 @@ namespace PasswordManagerAccess.Test.Common
             var derived = Crypto.Pbkdf2Sha512("password", "saltsalt".ToBytes(), 13, 32);
 
             Assert.Equal("zpWyQNRZlkwRdVOkHlemEWCjT8P8js2m6sYqcakt+ns=".Decode64(), derived);
+        }
+
+        //
+        // Argon2
+        //
+
+        [Fact]
+        public void Argon2id_falls_back_to_managed_on_short_salt()
+        {
+            // Arrange
+            var password = "password".ToBytes();
+            var salt = "salt".ToBytes();
+
+            // Act
+            var derived = Crypto.Argon2id(password, salt, 1, 64, 1, 32);
+
+            // Assert
+            derived.ShouldBe(Crypto.Argon2BouncyCastle(Argon2Parameters.Argon2id, password, salt, 1, 64, 1, 32));
         }
 
         //
