@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System.Threading.Tasks;
 using PasswordManagerAccess.Bitwarden;
 using PasswordManagerAccess.Common;
 using Shouldly;
@@ -48,6 +49,37 @@ namespace PasswordManagerAccess.Test.Bitwarden
 
             // Assert
             var ex = Should.Throw<UnsupportedFeatureException>(act);
+            ex.Message.ShouldContain("KDF method");
+        }
+
+        [Fact]
+        public async Task DeriveKeyAsync_returns_derived_key_pbkdf2()
+        {
+            // Arrange/Act
+            var key = await Util.DeriveKeyAsync(" UsErNaMe ", Password, Pbkdf2KdfInfo);
+
+            // Assert
+            key.ShouldBe(DerivedKeyPbkdf2.Decode64());
+        }
+
+        [Fact]
+        public async Task DeriveKeyAsync_returns_derived_key_argon2id()
+        {
+            // Arrange/Act
+            var key = await Util.DeriveKeyAsync(" UsErNaMe ", Password, Argon2idKdfInfo);
+
+            // Assert
+            key.ShouldBe(DerivedKeyArgon2id.Decode64());
+        }
+
+        [Fact]
+        public async Task DeriveKeyAsync_throws_on_unsupported_kdf()
+        {
+            // Arrange/Act
+            var task = Util.DeriveKeyAsync(Username, Password, new Model.KdfInfo { Kdf = (Model.KdfMethod)13, Iterations = -13 });
+
+            // Assert
+            var ex = await task.ShouldThrowAsync<UnsupportedFeatureException>();
             ex.Message.ShouldContain("KDF method");
         }
 
