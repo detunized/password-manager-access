@@ -65,10 +65,11 @@ public class BrowserTest
     public void DetectPlatform_returns_current_platform()
     {
         // Arrange
+        // Tests run on the desktop or in the browser (WebAssembly). The browser has no OS, so it falls back to Windows.
         var expected =
-            OperatingSystem.IsWindows() ? Browser.Platform.Windows
-            : OperatingSystem.IsMacOS() ? Browser.Platform.Mac
-            : Browser.Platform.Linux;
+            OperatingSystem.IsMacOS() ? Browser.Platform.Mac
+            : OperatingSystem.IsLinux() ? Browser.Platform.Linux
+            : Browser.Platform.Windows;
 
         // Act
         var platform = Browser.DetectPlatform();
