@@ -178,8 +178,10 @@ public class DuoV4Test : TestBase
                 responseUrl: "https://api.duo.test/prompt/sid?authkey=auth"
             )
             .ExpectUrl("https://start.test/auth")
+            .ExpectHeader("User-Agent", UserAgent)
             .Get("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/payload", "authkey=auth", "browser_features=")
+            .ExpectHeader("User-Agent", UserAgent)
             .ExpectCookie("duo", "cookie")
             .Get(
                 """
@@ -202,24 +204,30 @@ public class DuoV4Test : TestBase
                 """
             )
             .ExpectUrl("https://api.duo.test/prompt/sid/pre_authn/evaluation", "authkey=auth", "browser_features=")
+            .ExpectHeader("User-Agent", UserAgent)
             .ExpectCookie("duo", "cookie")
             .Post("""{"stat":"OK","response":{"push_txid":"push-tx-id"}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/auth")
+            .ExpectHeader("User-Agent", UserAgent)
             .ExpectContent("\"authkey\":\"auth\"", "\"pkey\":\"phone-key\"")
             .Get(
                 """{"stat":"OK","response":{"result":{"result":"SUCCESS","auth_result":{"authn_evaluation":{"is_allowed":true,"status_enum":5}}}}}"""
             )
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/factors/push/status", "authkey=auth", "push_txid=push-tx-id")
+            .ExpectHeader("User-Agent", UserAgent)
             .Post("""{"stat":"OK","response":{}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/remember_me")
+            .ExpectHeader("User-Agent", UserAgent)
             .Get("""{"stat":"OK","response":{"url":"https://api.duo.test/frame/v4/oidc/external/exit?code=duo-code&state=duo-state"}}""")
             .ExpectUrl("https://api.duo.test/prompt/sid/auth/finalize_auth", "authkey=auth")
+            .ExpectHeader("User-Agent", UserAgent)
             .Get(
                 "",
                 status: HttpStatusCode.Redirect,
                 headers: new Dictionary<string, string> { ["Location"] = "onepassword://mfa?code=app-code&state=app-state" }
             )
-            .ExpectUrl("https://api.duo.test/frame/v4/oidc/external/exit", "code=duo-code", "state=duo-state");
+            .ExpectUrl("https://api.duo.test/frame/v4/oidc/external/exit", "code=duo-code", "state=duo-state")
+            .ExpectHeader("User-Agent", UserAgent);
 
         // Act
         var result = await DuoV4.AuthenticateAsync("https://start.test/auth", [], ui, flow, null, CancellationToken.None);
@@ -245,6 +253,7 @@ public class DuoV4Test : TestBase
                 responseUrl: "https://api.duo.test/frame/frameless/v3/auth?sid=frameless-sid"
             )
             .ExpectUrl("https://start.test/auth")
+            .ExpectHeader("User-Agent", UserAgent)
             .Post(
                 """
                 <form id="login-form">
@@ -258,14 +267,18 @@ public class DuoV4Test : TestBase
                 responseUrl: "https://api.duo.test/frame/prompt?sid=frameless-sid"
             )
             .ExpectUrl("https://api.duo.test/frame/frameless/v3/auth")
+            .ExpectHeader("User-Agent", UserAgent)
             .Post("""{"stat":"OK","response":{"txid":"duo-txid"}}""")
             .ExpectUrl("https://api.duo.test/frame/prompt")
+            .ExpectHeader("User-Agent", UserAgent)
             .ExpectHeader("X-Xsrftoken", "xsrf")
             .ExpectCookie("duo", "updated-cookie")
             .Post("""{"stat":"OK","response":{"result":"SUCCESS","status":"Approved","post_auth_action":"oidc_exit"}}""")
             .ExpectUrl("https://api.duo.test/frame/status")
+            .ExpectHeader("User-Agent", UserAgent)
             .Post("", responseUrl: "https://lastpass.test/callback?code=duo-code&state=duo-state")
             .ExpectUrl("https://api.duo.test/frame/prompt/oidc/exit")
+            .ExpectHeader("User-Agent", UserAgent)
             .ExpectContent("sid=frameless-sid", "txid=duo-txid", "_xsrf=xsrf");
 
         // Act
@@ -1119,4 +1132,10 @@ public class DuoV4Test : TestBase
         devices.Length.ShouldBe(1);
         devices[0].Factors.ShouldBe([DuoFactor.Push]);
     }
+
+    //
+    // Data
+    //
+
+    private static readonly string UserAgent = Browser.Headers["User-Agent"];
 }
