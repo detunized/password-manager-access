@@ -36,7 +36,7 @@ namespace PasswordManagerAccess.Duo
             CancellationToken cancellationToken
         )
         {
-            var rest = new RestClient(transport, $"https://{host}", logger: logger);
+            var rest = new RestClient(transport, $"https://{host}", defaultHeaders: Browser.Headers, logger: logger);
 
             var (tx, app) = ParseSignature(signature);
             var html = await DownloadFrame(tx, rest, cancellationToken).ConfigureAwait(false);
