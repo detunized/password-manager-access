@@ -247,9 +247,11 @@ namespace PasswordManagerAccess.Common
         // The memory size is in KiB
         public static byte[] Argon2id(byte[] password, byte[] salt, int iterations, int memorySize, int parallelism, int byteCount)
         {
-            // Konscious waits on threads even with the parallelism of 1, which the single threaded browser doesn't support
+            // Konscious waits on threads even with the parallelism of 1, which the single threaded browser doesn't support.
             if (OperatingSystem.IsBrowser())
+            {
                 return Argon2BouncyCastle(Argon2Parameters.Argon2id, password, salt, iterations, memorySize, parallelism, byteCount);
+            }
 
             using var argon2 = new Konscious.Security.Cryptography.Argon2id(password)
             {
@@ -265,9 +267,11 @@ namespace PasswordManagerAccess.Common
         // The memory size is in KiB
         public static byte[] Argon2d(byte[] password, byte[] salt, int iterations, int memorySize, int parallelism, int byteCount)
         {
-            // Konscious waits on threads even with the parallelism of 1, which the single threaded browser doesn't support
+            // Konscious waits on threads even with the parallelism of 1, which the single threaded browser doesn't support.
             if (OperatingSystem.IsBrowser())
+            {
                 return Argon2BouncyCastle(Argon2Parameters.Argon2d, password, salt, iterations, memorySize, parallelism, byteCount);
+            }
 
             using var argon2 = new Konscious.Security.Cryptography.Argon2d(password)
             {
