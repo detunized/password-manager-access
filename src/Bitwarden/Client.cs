@@ -190,7 +190,8 @@ public static class Client
                 var kdfInfo = await GetKdfInfo(encryptedProfile.Email, rest, cancellationToken).ConfigureAwait(false);
 
                 // 4. Decrypt the profile and make a session
-                return DecryptProfileToSession(encryptedProfile, clientInfo.Password, kdfInfo, storage, rest, storedAuth.RefreshToken);
+                return await DecryptProfileToSession(encryptedProfile, clientInfo.Password, kdfInfo, storage, rest, storedAuth.RefreshToken)
+                    .ConfigureAwait(false);
             }
             catch (TokenExpiredException)
             {
@@ -256,7 +257,8 @@ public static class Client
         var encryptedProfile = await FetchProfile(rest, cancellationToken).ConfigureAwait(false);
 
         // 5. Decrypt it and make a session
-        return DecryptProfileToSession(encryptedProfile, password, authInfo.KdfInfo, storage, rest, authInfo.RefreshToken);
+        return await DecryptProfileToSession(encryptedProfile, password, authInfo.KdfInfo, storage, rest, authInfo.RefreshToken)
+            .ConfigureAwait(false);
     }
 
     internal static async Task<bool> RefreshAuthToken(Session session, CancellationToken cancellationToken)
@@ -313,7 +315,7 @@ public static class Client
         throw MakeSpecializedError(response);
     }
 
-    private static Session DecryptProfileToSession(
+    private static async Task<Session> DecryptProfileToSession(
         Model.Profile encryptedProfile,
         string password,
         Model.KdfInfo kdfInfo,
@@ -323,7 +325,7 @@ public static class Client
     )
     {
         // 1. Derive the master encryption key or KEK (key encryption key)
-        var key = Util.DeriveKey(encryptedProfile.Email, password, kdfInfo);
+        var key = await Util.DeriveKeyAsync(encryptedProfile.Email, password, kdfInfo).ConfigureAwait(false);
 
         // 2. Decrypt the profile (it contains the vault key, the orgs and the org keys)
         var profile = DecryptProfile(encryptedProfile, key);

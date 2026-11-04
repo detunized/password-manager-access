@@ -5,6 +5,7 @@
 
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.Bitwarden;
@@ -29,6 +30,10 @@ internal static class Util
             _ => throw new UnsupportedFeatureException($"Unsupported KDF method: {kdfInfo.Kdf}"),
         };
     }
+
+    // The same as DeriveKey
+    public static async Task<byte[]> DeriveKeyAsync(string username, string password, Model.KdfInfo kdfInfo) =>
+        DeriveKey(username, password, kdfInfo);
 
     public static byte[] HashPassword(string password, byte[] key)
     {
