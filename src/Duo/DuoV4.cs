@@ -33,7 +33,7 @@ namespace PasswordManagerAccess.Duo
             CancellationToken cancellationToken
         )
         {
-            var rest = new RestClient(transport, logger: logger);
+            var rest = new RestClient(transport, defaultHeaders: Browser.Headers, logger: logger);
 
             // 1. First get the main page
             var (html, url, cookies) = await GetMainHtml(authUrl, rest, cancellationToken).ConfigureAwait(false);
@@ -123,8 +123,14 @@ namespace PasswordManagerAccess.Duo
         )
         {
             var keys = ExtractKeys(html);
-            var rest = new RestClient(transport, $"https://{new Uri(url).Host}/prompt/{keys.AKey}/", defaultCookies: cookies, logger: logger);
-            var bareRest = new RestClient(transport, defaultCookies: cookies, logger: logger);
+            var rest = new RestClient(
+                transport,
+                $"https://{new Uri(url).Host}/prompt/{keys.AKey}/",
+                defaultHeaders: Browser.Headers,
+                defaultCookies: cookies,
+                logger: logger
+            );
+            var bareRest = new RestClient(transport, defaultHeaders: Browser.Headers, defaultCookies: cookies, logger: logger);
             var devices = await GetDevices(keys.AuthKey, rest, cancellationToken).ConfigureAwait(false);
             if (devices.Length == 0)
                 throw Util.MakeInvalidResponseError("no devices are registered for authentication");
@@ -280,7 +286,13 @@ namespace PasswordManagerAccess.Duo
         )
         {
             var keys = ExtractKeys(html);
-            var rest = new RestClient(transport, $"https://{new Uri(url).Host}/prompt/{keys.AKey}/", defaultCookies: cookies, logger: logger);
+            var rest = new RestClient(
+                transport,
+                $"https://{new Uri(url).Host}/prompt/{keys.AKey}/",
+                defaultHeaders: Browser.Headers,
+                defaultCookies: cookies,
+                logger: logger
+            );
             return await GetDevices(keys.AuthKey, rest, cancellationToken).ConfigureAwait(false);
         }
 
@@ -738,7 +750,13 @@ namespace PasswordManagerAccess.Duo
             )
             {
                 var prompt = await Legacy
-                    .SubmitSystemProperties(html, url, cookies, new RestClient(transport, logger: logger), cancellationToken)
+                    .SubmitSystemProperties(
+                        html,
+                        url,
+                        cookies,
+                        new RestClient(transport, defaultHeaders: Browser.Headers, logger: logger),
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
                 var (sid, devices) = DuoV1.ParseFrame(prompt.Html);
                 var xsrf = ExtractXsrf(prompt.Html);
@@ -746,7 +764,7 @@ namespace PasswordManagerAccess.Duo
                 var rest = new RestClient(
                     transport,
                     $"https://{new Uri(prompt.RedirectUrl).Host}",
-                    defaultHeaders: new Dictionary<string, string> { ["X-Xsrftoken"] = xsrf },
+                    defaultHeaders: Browser.Headers.MergeCopy(new Dictionary<string, string> { ["X-Xsrftoken"] = xsrf }),
                     defaultCookies: prompt.Cookies,
                     logger: logger
                 );
@@ -897,7 +915,7 @@ namespace PasswordManagerAccess.Duo
                 CancellationToken cancellationToken
             )
             {
-                var rest = new RestClient(transport, logger: logger);
+                var rest = new RestClient(transport, defaultHeaders: Browser.Headers, logger: logger);
 
                 // 3. The main page contains the form that we need to POST to
                 var prompt = await SubmitSystemProperties(html, url, cookies, rest, cancellationToken).ConfigureAwait(false);
@@ -914,7 +932,7 @@ namespace PasswordManagerAccess.Duo
                 var apiRest = new RestClient(
                     transport,
                     $"https://{host}/frame/v4/",
-                    defaultHeaders: new Dictionary<string, string> { ["X-Xsrftoken"] = xsrf },
+                    defaultHeaders: Browser.Headers.MergeCopy(new Dictionary<string, string> { ["X-Xsrftoken"] = xsrf }),
                     defaultCookies: cookies,
                     logger: logger
                 );
@@ -1132,7 +1150,6 @@ namespace PasswordManagerAccess.Duo
                             new Dictionary<string, object> { ["sid"] = sid, ["txid"] = txid },
                             new Dictionary<string, string>
                             {
-                                ["User-Agent"] = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:109.0) Gecko/20100101 Firefox/112.0",
                                 ["Accept"] = "*/*",
                                 ["Accept-Language"] = "en-US,en;q=0.5",
                                 ["Accept-Encoding"] = "gzip, deflate, br",

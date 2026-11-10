@@ -14,6 +14,10 @@
 ## 36.0.0
   - Failed release, don't use it
 
+## 35.7.3
+  - Duo: LastPass and 1Password logins send a Chrome User-Agent for the current OS, so Duo device
+    policies that restrict operating systems or browsers no longer deny the login
+
 ## 35.7.2
   - NordPass: an incorrect master password now throws BadCredentialsException instead of an internal
     decryption error
