@@ -1,5 +1,9 @@
 # Changelog
 
+## 37.1.0 (merges a fix from 35.7.3 to 37.0.0)
+  - Duo: LastPass and 1Password logins send a Chrome User-Agent for the current OS, so Duo device
+    policies that restrict operating systems or browsers no longer deny the login
+
 ## 37.0.0
   - The library targets .NET 10 instead of .NET 8, so apps need .NET 10 (see UPGRADE.md)
   - Common: CommonSettings.Handler sends the requests through an HttpMessageHandler. Bitwarden takes
@@ -14,7 +18,7 @@
 ## 36.0.0
   - Failed release, don't use it
 
-## 35.7.3
+## 35.7.3 (out of order release, based on 35.7.2)
   - Duo: LastPass and 1Password logins send a Chrome User-Agent for the current OS, so Duo device
     policies that restrict operating systems or browsers no longer deny the login
 
