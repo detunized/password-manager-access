@@ -12,28 +12,24 @@ namespace PasswordManagerAccess.Bitwarden;
 
 internal static class Util
 {
-    public static byte[] DeriveKey(string username, string password, Model.KdfInfo kdfInfo)
+    public static async Task<byte[]> DeriveKey(string username, string password, Model.KdfInfo kdfInfo)
     {
         return kdfInfo.Kdf switch
         {
             Model.KdfMethod.Pbkdf2Sha256 => Pbkdf2.GenerateSha256(password.ToBytes(), Pbkdf2Salt(username), kdfInfo.Iterations, 32),
 
             Model.KdfMethod.Argon2id => Crypto.Argon2id(
-                password.ToBytes(),
-                Argon2Salt(username),
-                kdfInfo.Iterations,
-                kdfInfo.Memory!.Value * 1024,
-                kdfInfo.Parallelism!.Value,
-                32
-            ),
+                    password.ToBytes(),
+                    Argon2Salt(username),
+                    kdfInfo.Iterations,
+                    kdfInfo.Memory!.Value * 1024,
+                    kdfInfo.Parallelism!.Value,
+                    32
+                ),
 
             _ => throw new UnsupportedFeatureException($"Unsupported KDF method: {kdfInfo.Kdf}"),
         };
     }
-
-    // The same as DeriveKey
-    public static async Task<byte[]> DeriveKeyAsync(string username, string password, Model.KdfInfo kdfInfo) =>
-        DeriveKey(username, password, kdfInfo);
 
     internal static byte[] Pbkdf2Salt(string username) => NormalizeUsername(username).ToBytes();
 

@@ -325,7 +325,7 @@ public static class Client
     )
     {
         // 1. Derive the master encryption key or KEK (key encryption key)
-        var key = await Util.DeriveKeyAsync(encryptedProfile.Email, password, kdfInfo).ConfigureAwait(false);
+        var key = await Util.DeriveKey(encryptedProfile.Email, password, kdfInfo).ConfigureAwait(false);
 
         // 2. Decrypt the profile (it contains the vault key, the orgs and the org keys)
         var profile = DecryptProfile(encryptedProfile, key);
