@@ -194,7 +194,7 @@ public partial class ClientTest
 
     private static string MakeProfileJson()
     {
-        var derivedKey = Util.DeriveKey(Email, Password, new Model.KdfInfo { Kdf = Model.KdfMethod.Pbkdf2Sha256, Iterations = 1 });
+        var derivedKey = Pbkdf2.GenerateSha256(Password.ToBytes(), Util.Pbkdf2Salt(Email), 1, 32);
         var expandedKey = Util.ExpandKey(derivedKey);
         var iv = new byte[16];
         var ciphertext = Crypto.EncryptAes256Cbc(RetryVaultKey, iv, expandedKey[..32]);

@@ -1,6 +1,7 @@
 // Copyright (C) Dmitry Yakimenko (detunized@gmail.com).
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
+using System.Threading.Tasks;
 using PasswordManagerAccess.Bitwarden;
 using PasswordManagerAccess.Common;
 using Shouldly;
@@ -11,43 +12,43 @@ namespace PasswordManagerAccess.Test.Bitwarden
     public class UtilTest
     {
         [Fact]
-        public void DeriveKey_returns_derived_key_pbkdf2()
+        public async Task DeriveKey_returns_derived_key_pbkdf2()
         {
             // Arrange/Act
-            var key = Util.DeriveKey(Username, Password, Pbkdf2KdfInfo);
+            var key = await Util.DeriveKey(Username, Password, Pbkdf2KdfInfo);
 
             // Assert
             key.ShouldBe(DerivedKeyPbkdf2.Decode64());
         }
 
         [Fact]
-        public void DeriveKey_returns_derived_key_argon2id()
+        public async Task DeriveKey_returns_derived_key_argon2id()
         {
             // Arrange/Act
-            var key = Util.DeriveKey(Username, Password, Argon2idKdfInfo);
+            var key = await Util.DeriveKey(Username, Password, Argon2idKdfInfo);
 
             // Assert
             key.ShouldBe(DerivedKeyArgon2id.Decode64());
         }
 
         [Fact]
-        public void DeriveKey_trims_whitespace_and_lowercases_username()
+        public async Task DeriveKey_trims_whitespace_and_lowercases_username()
         {
             // Arrange/Act
-            var key = Util.DeriveKey(" UsErNaMe ", Password, Pbkdf2KdfInfo);
+            var key = await Util.DeriveKey(" UsErNaMe ", Password, Pbkdf2KdfInfo);
 
             // Assert
             key.ShouldBe(DerivedKeyPbkdf2.Decode64());
         }
 
         [Fact]
-        public void DeriveKey_throws_on_unsupported_kdf()
+        public async Task DeriveKey_throws_on_unsupported_kdf()
         {
             // Arrange/Act
-            var act = () => Util.DeriveKey(Username, Password, new Model.KdfInfo { Kdf = (Model.KdfMethod)13, Iterations = -13 });
+            var task = Util.DeriveKey(Username, Password, new Model.KdfInfo { Kdf = (Model.KdfMethod)13, Iterations = -13 });
 
             // Assert
-            var ex = Should.Throw<UnsupportedFeatureException>(act);
+            var ex = await task.ShouldThrowAsync<UnsupportedFeatureException>();
             ex.Message.ShouldContain("KDF method");
         }
 

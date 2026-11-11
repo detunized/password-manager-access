@@ -5,30 +5,37 @@
 
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.Bitwarden;
 
 internal static class Util
 {
-    public static byte[] DeriveKey(string username, string password, Model.KdfInfo kdfInfo)
+    public static async Task<byte[]> DeriveKey(string username, string password, Model.KdfInfo kdfInfo)
     {
         return kdfInfo.Kdf switch
         {
-            Model.KdfMethod.Pbkdf2Sha256 => Pbkdf2.GenerateSha256(password.ToBytes(), username.ToLower().Trim().ToBytes(), kdfInfo.Iterations, 32),
+            Model.KdfMethod.Pbkdf2Sha256 => Pbkdf2.GenerateSha256(password.ToBytes(), Pbkdf2Salt(username), kdfInfo.Iterations, 32),
 
             Model.KdfMethod.Argon2id => Crypto.Argon2id(
-                password.ToBytes(),
-                Crypto.Sha256(username.ToLower().Trim()),
-                kdfInfo.Iterations,
-                kdfInfo.Memory!.Value * 1024,
-                kdfInfo.Parallelism!.Value,
-                32
-            ),
+                    password.ToBytes(),
+                    Argon2Salt(username),
+                    kdfInfo.Iterations,
+                    kdfInfo.Memory!.Value * 1024,
+                    kdfInfo.Parallelism!.Value,
+                    32
+                ),
 
             _ => throw new UnsupportedFeatureException($"Unsupported KDF method: {kdfInfo.Kdf}"),
         };
     }
+
+    internal static byte[] Pbkdf2Salt(string username) => NormalizeUsername(username).ToBytes();
+
+    internal static byte[] Argon2Salt(string username) => Crypto.Sha256(NormalizeUsername(username));
+
+    internal static string NormalizeUsername(string username) => username.ToLower().Trim();
 
     public static byte[] HashPassword(string password, byte[] key)
     {

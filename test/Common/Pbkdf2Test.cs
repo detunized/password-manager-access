@@ -79,9 +79,9 @@ namespace PasswordManagerAccess.Test.Common
         // Data
         //
 
-        private readonly record struct TestCase(string Password, string Salt, int IterationCount);
+        internal readonly record struct TestCase(string Password, string Salt, int IterationCount);
 
-        private static readonly TestCase[] TestCases =
+        internal static readonly TestCase[] TestCases =
         [
             new(Password: "password", Salt: "salt", IterationCount: 1),
             new(Password: "password", Salt: "salt", IterationCount: 1),
@@ -128,6 +128,6 @@ namespace PasswordManagerAccess.Test.Common
             Pbkdf2.GenerateSha512,
         ];
 
-        private static readonly string[][] Results = [Sha1Results, Sha256Results, Sha512Results];
+        internal static readonly string[][] Results = [Sha1Results, Sha256Results, Sha512Results];
     }
 }

@@ -6,9 +6,7 @@ using System.Security.Cryptography;
 
 namespace PasswordManagerAccess.Common
 {
-    // This is only needed for Mono and some outdated versions of .NET.
-    // The current .NET Core and .NET Framework support configurable hash
-    // algorithm in PBKDF2. Remove this when no longer needed.
+    // PBKDF2 with the argument checks the library relies on
     internal static class Pbkdf2
     {
         public static byte[] GenerateSha1(byte[] password, byte[] salt, int iterationCount, int byteCount) =>
@@ -26,16 +24,20 @@ namespace PasswordManagerAccess.Common
 
         internal static byte[] Generate(byte[] password, byte[] salt, int iterationCount, int byteCount, HashAlgorithmName hashAlgorithmName)
         {
+            Validate(iterationCount, byteCount);
+            if (byteCount == 0)
+                return [];
+
+            return Rfc2898DeriveBytes.Pbkdf2(password, salt, iterationCount, hashAlgorithmName, byteCount);
+        }
+
+        internal static void Validate(int iterationCount, int byteCount)
+        {
             if (iterationCount <= 0)
                 throw new InternalErrorException("Iteration count should be positive");
 
             if (byteCount < 0)
                 throw new InternalErrorException("Byte count should be nonnegative");
-
-            if (byteCount == 0)
-                return [];
-
-            return Rfc2898DeriveBytes.Pbkdf2(password, salt, iterationCount, hashAlgorithmName, byteCount);
         }
     }
 }
