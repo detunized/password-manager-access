@@ -1,5 +1,8 @@
 # Changelog
 
+## 38.0.0
+  - No changes to the open source part of the library
+
 ## 37.1.0 (merges a fix from 35.7.3 to 37.0.0)
   - Duo: LastPass and 1Password logins send a Chrome User-Agent for the current OS, so Duo device
     policies that restrict operating systems or browsers no longer deny the login
