@@ -220,32 +220,24 @@ public static class Client
             new Dictionary<string, string> { ["client_secret"] = clientInfo.ClientSecret, ["grant_type"] = "client_credentials" },
             storage,
             rest,
+            rest,
             cancellationToken
         );
 
-    internal static Task<Session> LogInGeneric(
-        string clientId,
-        string deviceId,
-        string password,
-        string baseUrl,
-        Dictionary<string, string> extraParameters,
-        IAsyncSecureStorage storage,
-        IRestTransport transport,
-        CancellationToken cancellationToken
-    ) => LogInGeneric(clientId, deviceId, password, extraParameters, storage, MakeRestClient(baseUrl, transport), cancellationToken);
-
+    // Only the token request uses tokenRest, which decides if it can be retried
     internal static async Task<Session> LogInGeneric(
         string clientId,
         string deviceId,
         string password,
         Dictionary<string, string> extraParameters,
         IAsyncSecureStorage storage,
+        RestClient tokenRest,
         RestClient rest,
         CancellationToken cancellationToken
     )
     {
         // 1. Login and get the client info
-        var authInfo = await RequestAuthInfo(clientId, deviceId, extraParameters, rest, cancellationToken).ConfigureAwait(false);
+        var authInfo = await RequestAuthInfo(clientId, deviceId, extraParameters, tokenRest, cancellationToken).ConfigureAwait(false);
 
         // 2. All the requests from here on are authenticated with the token
         rest.AddOrUpdateHeader("Authorization", authInfo.AuthToken);
@@ -416,12 +408,18 @@ public static class Client
         );
     }
 
-    internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport)
+    internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport, bool retryTransientFailures = true)
     {
         if (baseUrl.IsNullOrEmpty())
             throw new ArgumentException("Base URL must not be null or empty", nameof(baseUrl));
 
-        return new RestClient(transport, baseUrl.TrimEnd('/'), defaultHeaders: DefaultRestHeaders, useSystemJson: true, retryTransientFailures: true);
+        return new RestClient(
+            transport,
+            baseUrl.TrimEnd('/'),
+            defaultHeaders: DefaultRestHeaders,
+            useSystemJson: true,
+            retryTransientFailures: retryTransientFailures
+        );
     }
 
     //
