@@ -378,6 +378,88 @@ namespace PasswordManagerAccess.Common
         }
 
         //
+        // AES-GCM
+        //
+
+        public static byte[] DecryptAes256Gcm(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
+        {
+            if (key.Length != 32)
+                throw new InternalErrorException($"Key must be 32 bytes long, got {key.Length}");
+
+            if (nonce.Length != 12)
+                throw new InternalErrorException($"Nonce must be 12 bytes long, got {nonce.Length}");
+
+            if (ciphertext.Length < 16)
+                throw new InternalErrorException($"Ciphertext must be at least 16 bytes long, got {ciphertext.Length}");
+
+            // AesGcm from System.Security.Cryptography is not supported in the browser
+            if (OperatingSystem.IsBrowser())
+                return DecryptAes256GcmBouncyCastle(ciphertext, nonce, key, associatedData);
+
+            var length = ciphertext.Length - 16;
+            var plaintext = new byte[length];
+
+            try
+            {
+                using var aes = new AesGcm(key, 16);
+                aes.Decrypt(nonce, ciphertext.AsSpan(0, length), ciphertext.AsSpan(length), plaintext, associatedData);
+            }
+            catch (AuthenticationTagMismatchException e)
+            {
+                throw new CryptoException(TagMismatchMessage, e);
+            }
+
+            return plaintext;
+        }
+
+        //
+        // XAES-256-GCM
+        //
+
+        // See https://c2sp.org/XAES-256-GCM
+        public static byte[] DecryptXAes256Gcm(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
+        {
+            if (key.Length != 32)
+                throw new InternalErrorException($"Key must be 32 bytes long, got {key.Length}");
+
+            if (nonce.Length != 24)
+                throw new InternalErrorException($"Nonce must be 24 bytes long, got {nonce.Length}");
+
+            return DecryptAes256Gcm(ciphertext, nonce.Sub(12, 12), DeriveXAes256GcmKey(key, nonce), associatedData);
+        }
+
+        // Derives the AES-256-GCM key from the first 12 bytes of the nonce with the NIST SP 800-108r1 counter-based
+        // KDF with CMAC-AES256. The message is short enough to be a single CMAC block.
+        internal static byte[] DeriveXAes256GcmKey(byte[] key, byte[] nonce)
+        {
+            // CMAC subkey K1: L = AES(K, 0^128) doubled in GF(2^128)
+            var k1 = EncryptAes256Ecb(new byte[16], key);
+            var msb = k1[0] >> 7;
+            for (var i = 0; i < 15; i++)
+                k1[i] = (byte)((k1[i] << 1) | (k1[i + 1] >> 7));
+            k1[15] = (byte)((k1[15] << 1) ^ (msb * 0x87));
+
+            // Two blocks of M = counter (2 bytes) || "X" || 0x00 || nonce[:12] (with the counter 1 and 2)
+            var blocks = new byte[32];
+            for (var offset = 0; offset < 32; offset += 16)
+            {
+                blocks[offset + 1] = (byte)(offset / 16 + 1);
+                blocks[offset + 2] = (byte)'X';
+                Array.Copy(nonce, 0, blocks, offset + 4, 12);
+
+                for (var i = 0; i < 16; i++)
+                    blocks[offset + i] ^= k1[i];
+            }
+
+            return EncryptAes256Ecb(blocks, key);
+        }
+
+        internal static byte[] EncryptAes256Ecb(byte[] plaintext, byte[] key) =>
+            EncryptAes256(plaintext, new byte[16], key, CipherMode.ECB, PaddingMode.None);
+
+        private const string TagMismatchMessage = "Tag doesn't match, the data is corrupted or the key is incorrect";
+
+        //
         // XChaCha20Poly1305
         //
 

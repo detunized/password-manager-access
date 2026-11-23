@@ -4,6 +4,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
+using Org.BouncyCastle.Crypto.Digests;
+using Org.BouncyCastle.Crypto.Engines;
+using Org.BouncyCastle.Crypto.Modes;
 using Org.BouncyCastle.Crypto.Parameters;
 using PasswordManagerAccess.Common;
 using Shouldly;
@@ -331,6 +334,180 @@ namespace PasswordManagerAccess.Test.Common
         }
 
         //
+        // AES-GCM
+        //
+
+        [Fact]
+        public void DecryptAes256Gcm_decrypts_ciphertext()
+        {
+            // Act
+            var plaintext = Crypto.DecryptAes256Gcm(AesGcmCiphertext, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData);
+
+            // Assert
+            plaintext.ShouldBe(AesGcmPlaintext);
+        }
+
+        [Theory]
+        [InlineData(0)]
+        [InlineData(-1)]
+        public void DecryptAes256Gcm_throws_on_corrupt_data(int index)
+        {
+            // Arrange
+            var corrupted = Corrupt(AesGcmCiphertext, index);
+
+            // Act/Assert
+            Exceptions.AssertThrowsCrypto(
+                () => Crypto.DecryptAes256Gcm(corrupted, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData),
+                "Tag doesn't match, the data is corrupted or the key is incorrect"
+            );
+        }
+
+        [Theory]
+        [InlineData(31, 12, 16, "Key must be 32 bytes long, got 31")]
+        [InlineData(32, 24, 16, "Nonce must be 12 bytes long, got 24")]
+        [InlineData(32, 12, 15, "Ciphertext must be at least 16 bytes long, got 15")]
+        public void DecryptAes256Gcm_throws_on_invalid_input_size(int keySize, int nonceSize, int ciphertextSize, string message)
+        {
+            // Act/Assert
+            Exceptions.AssertThrowsInternalError(
+                () => Crypto.DecryptAes256Gcm(new byte[ciphertextSize], new byte[nonceSize], new byte[keySize], []),
+                message
+            );
+        }
+
+        //
+        // XAES-256-GCM
+        //
+
+        // From https://c2sp.org/XAES-256-GCM, or generated with filippo.io/xaes256gcm v0.1.0, the reference
+        // implementation by the author of the spec, with the key, nonce and associated data of the second spec vector
+        [Theory]
+        [InlineData(0x01, "", "ce546ef63c9cc60765923609b33a9a1974e96e52daf2fcf7075e2271", "XAES-256-GCM")] // Spec
+        [InlineData(0x03, "c2sp.org/XAES-256-GCM", "986ec1832593df5443a179437fd083bf3fdb41abd740a21f71eb769d", "XAES-256-GCM")] // Spec
+        [InlineData(0x03, "c2sp.org/XAES-256-GCM", "97e21f97dfde5dcac7af0f79c86fb146", "")] // filippo.io/xaes256gcm, empty plaintext
+        [InlineData(
+            0x03,
+            "c2sp.org/XAES-256-GCM",
+            "986ec1832593df5443a17943dc7d85c8f7c5a8d1e7837e83c43461a0315b810bd4d2d2e81c38118cd17ef2fa6ddf8c4d36107dcf0235"
+                + "25c4d0552e506b4044828447",
+            "XAES-256-GCM with more than one block of plaintext"
+        )] // filippo.io/xaes256gcm, more than one block
+        public void DecryptXAes256Gcm_decrypts_ciphertext(byte keyByte, string associatedData, string ciphertextHex, string expected)
+        {
+            // Arrange
+            var key = Enumerable.Repeat(keyByte, 32).ToArray();
+
+            // Act
+            var plaintext = Crypto.DecryptXAes256Gcm(ciphertextHex.DecodeHex(), XAesNonce, key, associatedData.ToBytes());
+
+            // Assert
+            plaintext.ShouldBe(expected.ToBytes());
+        }
+
+        [Theory]
+        [InlineData("ciphertext", 0)]
+        [InlineData("ciphertext", -1)]
+        [InlineData("nonce", 0)]
+        [InlineData("nonce", 23)]
+        [InlineData("key", 0)]
+        [InlineData("associatedData", 0)]
+        public void DecryptXAes256Gcm_throws_on_corrupt_data(string corrupt, int index)
+        {
+            // Arrange
+            byte[] CorruptIf(string name, byte[] bytes) => name == corrupt ? Corrupt(bytes, index) : bytes;
+
+            var ciphertext = CorruptIf("ciphertext", XAesLongCiphertext);
+            var nonce = CorruptIf("nonce", XAesNonce);
+            var key = CorruptIf("key", XAesLongKey);
+            var associatedData = CorruptIf("associatedData", XAesC2spAssociatedData);
+
+            // Act/Assert
+            Exceptions.AssertThrowsCrypto(
+                () => Crypto.DecryptXAes256Gcm(ciphertext, nonce, key, associatedData),
+                "Tag doesn't match, the data is corrupted or the key is incorrect"
+            );
+        }
+
+        // The derived key Kx from the test vectors in https://c2sp.org/XAES-256-GCM
+        [Theory]
+        [InlineData(0x01, "c8612c9ed53fe43e8e005b828a1631a0bbcb6ab2f46514ec4f439fcfd0fa969b")] // The top bit of L is 0
+        [InlineData(0x03, "e9c621d4cdd9b11b00a6427ad7e559aeedd66b3857646677748f8ca796cb3fd8")] // The top bit of L is 1
+        public void DeriveXAes256GcmKey_returns_derived_key(byte keyByte, string expectedHex)
+        {
+            // Arrange
+            var key = Enumerable.Repeat(keyByte, 32).ToArray();
+
+            // Act
+            var derived = Crypto.DeriveXAes256GcmKey(key, XAesNonce);
+
+            // Assert
+            derived.ShouldBe(expectedHex.DecodeHex());
+        }
+
+        // The accumulated randomized test from https://c2sp.org/XAES-256-GCM. The inputs come from a SHAKE-128 stream and
+        // all the ciphertexts are hashed with another SHAKE-128. The expected hash is the one the spec gives for 10,000
+        // iterations.
+        [Fact]
+        public void DecryptXAes256Gcm_passes_accumulated_randomized_test()
+        {
+            // Arrange
+            var rng = new ShakeDigest(128);
+            var hash = new ShakeDigest(128);
+
+            byte[] Read(int length)
+            {
+                var bytes = new byte[length];
+                rng.Output(bytes, 0, length);
+                return bytes;
+            }
+
+            byte[] ReadVector() => Read(Read(1)[0]);
+
+            var mismatches = new List<int>();
+
+            // Act
+            for (var i = 0; i < 10_000; i++)
+            {
+                var key = Read(32);
+                var nonce = Read(24);
+                var plaintext = ReadVector();
+                var associatedData = ReadVector();
+                var ciphertext = EncryptXAes256Gcm(plaintext, nonce, key, associatedData);
+                hash.BlockUpdate(ciphertext, 0, ciphertext.Length);
+
+                try
+                {
+                    if (!Crypto.DecryptXAes256Gcm(ciphertext, nonce, key, associatedData).SequenceEqual(plaintext))
+                        mismatches.Add(i);
+                }
+                catch (CryptoException)
+                {
+                    mismatches.Add(i);
+                }
+            }
+
+            var result = new byte[32];
+            hash.OutputFinal(result, 0, result.Length);
+
+            // Assert
+            mismatches.ShouldBeEmpty();
+            result.ShouldBe("e6b9edf2df6cec60c8cbd864e2211b597fb69a529160cd040d56c0c210081939".DecodeHex());
+        }
+
+        [Theory]
+        [InlineData(31, 24, 16, "Key must be 32 bytes long, got 31")]
+        [InlineData(32, 12, 16, "Nonce must be 24 bytes long, got 12")]
+        [InlineData(32, 24, 15, "Ciphertext must be at least 16 bytes long, got 15")]
+        public void DecryptXAes256Gcm_throws_on_invalid_input_size(int keySize, int nonceSize, int ciphertextSize, string message)
+        {
+            // Act/Assert
+            Exceptions.AssertThrowsInternalError(
+                () => Crypto.DecryptXAes256Gcm(new byte[ciphertextSize], new byte[nonceSize], new byte[keySize], []),
+                message
+            );
+        }
+
+        //
         // XChaCha20Poly1305
         //
 
@@ -538,6 +715,27 @@ namespace PasswordManagerAccess.Test.Common
         // Helpers
         //
 
+        // Corrupts a copy of the bytes at the index. A negative index counts from the end.
+        private static byte[] Corrupt(byte[] original, int index)
+        {
+            var corrupted = original.Sub(0, int.MaxValue);
+            corrupted[index < 0 ? corrupted.Length + index : index]++;
+            return corrupted;
+        }
+
+        // The library only decrypts. This encrypts with the derived key and BouncyCastle, so it works in the browser too.
+        private static byte[] EncryptXAes256Gcm(byte[] plaintext, byte[] nonce, byte[] key, byte[] associatedData)
+        {
+            var gcm = new GcmBlockCipher(new AesEngine());
+            var parameters = new AeadParameters(new KeyParameter(Crypto.DeriveXAes256GcmKey(key, nonce)), 128, nonce.Sub(12, 12), associatedData);
+            gcm.Init(true, parameters);
+
+            var ciphertext = new byte[gcm.GetOutputSize(plaintext.Length)];
+            var length = gcm.ProcessBytes(plaintext, 0, plaintext.Length, ciphertext, 0);
+            gcm.DoFinal(ciphertext, length);
+            return ciphertext;
+        }
+
         private static byte[] DummyBigInt(int bits)
         {
             return Enumerable.Range(0, bits / 8).Select(x => (byte)(x % 127 + 1)).ToArray();
@@ -598,6 +796,32 @@ namespace PasswordManagerAccess.Test.Common
         // $ echo -n 'All your base are belong to us!!' | openssl enc -aes-256-cbc -K 39f394bd59d0cc1e2fe3db0d878f8f7702056fd16be7e8d57d64537fe1361a18 -iv 605ba2015660383d8afaceb2f3268c3b -nopad | base64
         // TZ1+if9ofqRKTatyUaOnfono97F1Jjr+jVBAKgu/dq8=
         private static readonly byte[] AesCiphertextCbcAligned = "TZ1+if9ofqRKTatyUaOnfono97F1Jjr+jVBAKgu/dq8=".Decode64();
+
+        //
+        // AES-GCM
+        //
+
+        // The ciphertext is generated with Go's crypto/cipher (AES-256-GCM) with XAesLongKey and XAesC2spAssociatedData.
+        // The nonce is the first half of XAesNonce and the plaintext is longer than one block.
+        private static readonly byte[] AesGcmNonce = "ABCDEFGHIJKL".ToBytes();
+        private static readonly byte[] AesGcmPlaintext = "AES-256-GCM with more than one block of plaintext".ToBytes();
+        private static readonly byte[] AesGcmCiphertext = (
+            "6ad58a1d2288ee7f7635fa992f371ba77a999487e97a2e1564667e10fd854c9277baf339ab67bf8d8c4397b4f243cbbdd499bd0d7923" + "a6cd3e8ceb1cfc3e193781"
+        ).DecodeHex();
+
+        //
+        // XAES-256-GCM
+        //
+
+        // The nonce of both test vectors in https://c2sp.org/XAES-256-GCM, and the key 0x03 and the associated data of
+        // the second one. XAesLongCiphertext is the multi-block case above, generated with filippo.io/xaes256gcm v0.1.0.
+        private static readonly byte[] XAesNonce = "ABCDEFGHIJKLMNOPQRSTUVWX".ToBytes();
+        private static readonly byte[] XAesLongKey = Enumerable.Repeat((byte)0x03, 32).ToArray();
+        private static readonly byte[] XAesC2spAssociatedData = "c2sp.org/XAES-256-GCM".ToBytes();
+        private static readonly byte[] XAesLongCiphertext = (
+            "986ec1832593df5443a17943dc7d85c8f7c5a8d1e7837e83c43461a0315b810bd4d2d2e81c38118cd17ef2fa6ddf8c4d36107dcf0235"
+            + "25c4d0552e506b4044828447"
+        ).DecodeHex();
 
         //
         // XChaCha20Poly1305

@@ -10,6 +10,7 @@ using Org.BouncyCastle.Crypto.Digests;
 using Org.BouncyCastle.Crypto.Encodings;
 using Org.BouncyCastle.Crypto.Engines;
 using Org.BouncyCastle.Crypto.Generators;
+using Org.BouncyCastle.Crypto.Modes;
 using Org.BouncyCastle.Crypto.Parameters;
 using Org.BouncyCastle.Math;
 
@@ -69,6 +70,26 @@ internal static partial class Crypto
         {
             throw new CryptoException("RSA decryption failed", e);
         }
+    }
+
+    internal static byte[] DecryptAes256GcmBouncyCastle(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
+    {
+        var gcm = new GcmBlockCipher(new AesEngine());
+        gcm.Init(false, new AeadParameters(new KeyParameter(key), 128, nonce, associatedData));
+
+        var plaintext = new byte[gcm.GetOutputSize(ciphertext.Length)];
+        var length = gcm.ProcessBytes(ciphertext, 0, ciphertext.Length, plaintext, 0);
+
+        try
+        {
+            gcm.DoFinal(plaintext, length);
+        }
+        catch (InvalidCipherTextException e)
+        {
+            throw new CryptoException(TagMismatchMessage, e);
+        }
+
+        return plaintext;
     }
 
     // The memory size is in KiB. The version is 1.3 like in Konscious.

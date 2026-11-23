@@ -168,6 +168,31 @@ public partial class CryptoTest
         key.ShouldBe(Crypto.Argon2d(password, salt, iterations, memorySize, parallelism, byteCount));
     }
 
+    [Fact]
+    public void DecryptAes256GcmBouncyCastle_decrypts_ciphertext()
+    {
+        // Act
+        var plaintext = Crypto.DecryptAes256GcmBouncyCastle(AesGcmCiphertext, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData);
+
+        // Assert
+        plaintext.ShouldBe(AesGcmPlaintext);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void DecryptAes256GcmBouncyCastle_throws_on_corrupt_data(int index)
+    {
+        // Arrange
+        var corrupted = Corrupt(AesGcmCiphertext, index);
+
+        // Act/Assert
+        Exceptions.AssertThrowsCrypto(
+            () => Crypto.DecryptAes256GcmBouncyCastle(corrupted, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData),
+            "Tag doesn't match, the data is corrupted or the key is incorrect"
+        );
+    }
+
     //
     // Helpers
     //
