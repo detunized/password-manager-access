@@ -722,8 +722,8 @@ public static class Client
         Dictionary<string, Collection> collections
     )
     {
-        var (vaultItem, key) = ParseVaultItem(item, vaultKey, orgKeys, folders, collections);
-        var login = item.Login!;
+        var (vaultItem, decrypted) = ParseVaultItem(item, vaultKey, orgKeys, folders, collections);
+        var login = decrypted.Login ?? throw new InternalErrorException("The login item has no login data");
 
         return new Account
         {
@@ -735,10 +735,10 @@ public static class Client
             HidePassword = vaultItem.HidePassword,
             CustomFields = vaultItem.CustomFields,
 
-            Username = DecryptToStringOrBlank(login.Username, key),
-            Password = DecryptToStringOrBlank(login.Password, key),
-            Url = DecryptToStringOrBlank(login.Uri, key),
-            Totp = DecryptToStringOrBlank(login.Totp, key),
+            Username = login.Username,
+            Password = login.Password,
+            Url = login.Url,
+            Totp = login.Totp,
         };
     }
 
@@ -750,8 +750,8 @@ public static class Client
         Dictionary<string, Collection> collections
     )
     {
-        var (vaultItem, key) = ParseVaultItem(item, vaultKey, orgKeys, folders, collections);
-        var sshKey = item.SshKey!;
+        var (vaultItem, decrypted) = ParseVaultItem(item, vaultKey, orgKeys, folders, collections);
+        var sshKey = decrypted.SshKey ?? throw new InternalErrorException("The SSH key item has no SSH key data");
 
         return new SshKey
         {
@@ -763,9 +763,9 @@ public static class Client
             HidePassword = vaultItem.HidePassword,
             CustomFields = vaultItem.CustomFields,
 
-            PublicKey = DecryptToStringOrBlank(sshKey.PublicKey, key),
-            PrivateKey = DecryptToStringOrBlank(sshKey.PrivateKey, key),
-            Fingerprint = DecryptToStringOrBlank(sshKey.Fingerprint, key),
+            PublicKey = sshKey.PublicKey,
+            PrivateKey = sshKey.PrivateKey,
+            Fingerprint = sshKey.Fingerprint,
         };
     }
 
@@ -784,7 +784,7 @@ public static class Client
         );
     }
 
-    internal static (VaultItem, byte[] key) ParseVaultItem(
+    internal static (VaultItem, DecryptedItem) ParseVaultItem(
         Model.Item item,
         byte[] vaultKey,
         Dictionary<string, byte[]> orgKeys,
@@ -792,55 +792,98 @@ public static class Client
         Dictionary<string, Collection> collections
     )
     {
-        // The item is encrypted with either the vault key or the org key.
-        var key = FindKey(item.OrganizationId, vaultKey, orgKeys);
-
-        // Newer items (from approx. Aug 2024) have a unique item key attached.
-        if (!item.Key.IsNullOrEmpty())
-            key = DecryptKeyToBytes(item.Key, key);
+        var decrypted = DecryptItem(item, FindKey(item.OrganizationId, vaultKey, orgKeys));
 
         var parsedItem = new VaultItem
         {
             Id = item.Id,
-            Name = DecryptToStringOrBlank(item.Name, key),
-            Note = DecryptToStringOrBlank(item.Notes, key),
+            Name = decrypted.Name,
+            Note = decrypted.Note,
             Folder = item.FolderId == null ? "" : folders.GetValueOrDefault(item.FolderId, ""),
             CollectionIds = item.CollectionIds ?? [],
             HidePassword = item.CollectionIds != null && ResolveHidePassword(item.CollectionIds, collections),
-            CustomFields = ParseCustomFields(item, key),
+            CustomFields = decrypted.Fields.Select(x => ParseField(x, decrypted)).ToArray(),
         };
 
-        return (parsedItem, key);
+        return (parsedItem, decrypted);
     }
 
-    internal static CustomField[] ParseCustomFields(Model.Item item, byte[] key)
+    internal static CustomField ParseField(DecryptedField field, DecryptedItem item)
     {
-        return item.Fields?.Select(x => ParseField(x, key, item)).ToArray() ?? [];
-    }
-
-    internal static CustomField ParseField(Model.Field field, byte[] key, Model.Item item)
-    {
-        var name = DecryptToStringOrBlank(field.Name, key);
-        var value = DecryptToStringOrBlank(field.Value, key);
-
         return field.Type switch
         {
-            0 or 1 or 2 => new CustomField(name, value),
-            3 => new CustomField(name, ResolveLinkedField(field.LinkedId, key, item)),
+            0 or 1 or 2 => new CustomField(field.Name, field.Value),
+            3 => new CustomField(field.Name, ResolveLinkedField(field.LinkedId, item)),
             _ => throw new UnsupportedFeatureException($"Custom field type {field.Type} is not supported"),
         };
     }
 
-    internal static string ResolveLinkedField(int? fieldLinkedId, byte[] key, Model.Item item)
+    internal static string ResolveLinkedField(int? fieldLinkedId, DecryptedItem item)
     {
         return fieldLinkedId switch
         {
             null => "",
-            100 => DecryptToStringOrBlank(item.Login?.Username, key),
-            101 => DecryptToStringOrBlank(item.Login?.Password, key),
+            100 => item.Login?.Username ?? "",
+            101 => item.Login?.Password ?? "",
             _ => throw new UnsupportedFeatureException($"Linked field ID {fieldLinkedId} is not supported"),
         };
     }
+
+    //
+    // Item decryption
+    //
+
+    internal record DecryptedItem(string Name, string Note, DecryptedLogin? Login, DecryptedSshKey? SshKey, DecryptedField[] Fields);
+
+    internal record DecryptedLogin(string Username, string Password, string Url, string Totp);
+
+    internal record DecryptedSshKey(string PublicKey, string PrivateKey, string Fingerprint);
+
+    internal record DecryptedField(int Type, string Name, string Value, int? LinkedId);
+
+    // The key is either the vault key or the org key
+    internal static DecryptedItem DecryptItem(Model.Item item, byte[] key)
+    {
+        // Newer items (from approx. Aug 2024) have a unique item key attached.
+        if (!item.Key.IsNullOrEmpty())
+            key = DecryptKeyToBytes(item.Key, key);
+
+        // Only the data of the item's own type is decrypted, so a leftover of another type can't fail the item
+        var login = item.Type == Model.ItemType.Login && item.Login is { } l ? DecryptLogin(l, key) : null;
+        var sshKey = item.Type == Model.ItemType.SshKey && item.SshKey is { } k ? DecryptSshKey(k, key) : null;
+
+        var fields =
+            item.Fields?.Select(x => new DecryptedField(
+                    Type: x.Type,
+                    Name: DecryptToStringOrBlank(x.Name, key),
+                    Value: DecryptToStringOrBlank(x.Value, key),
+                    LinkedId: x.LinkedId
+                ))
+                .ToArray() ?? [];
+
+        return new DecryptedItem(
+            Name: DecryptToStringOrBlank(item.Name, key),
+            Note: DecryptToStringOrBlank(item.Notes, key),
+            Login: login,
+            SshKey: sshKey,
+            Fields: fields
+        );
+    }
+
+    internal static DecryptedLogin DecryptLogin(Model.LoginInfo login, byte[] key) =>
+        new(
+            Username: DecryptToStringOrBlank(login.Username, key),
+            Password: DecryptToStringOrBlank(login.Password, key),
+            Url: DecryptToStringOrBlank(login.Uri, key),
+            Totp: DecryptToStringOrBlank(login.Totp, key)
+        );
+
+    internal static DecryptedSshKey DecryptSshKey(Model.SshKeyInfo sshKey, byte[] key) =>
+        new(
+            PublicKey: DecryptToStringOrBlank(sshKey.PublicKey, key),
+            PrivateKey: DecryptToStringOrBlank(sshKey.PrivateKey, key),
+            Fingerprint: DecryptToStringOrBlank(sshKey.Fingerprint, key)
+        );
 
     internal static bool ResolveHidePassword(string[] collectionIds, Dictionary<string, Collection> collections)
     {

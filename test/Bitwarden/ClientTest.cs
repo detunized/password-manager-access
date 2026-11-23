@@ -515,13 +515,8 @@ namespace PasswordManagerAccess.Test.Bitwarden
         public void ParseField_throws_on_invalid_type()
         {
             // Arrange
-            var field = new Model.Field
-            {
-                Type = 4,
-                Name = null,
-                Value = null,
-            };
-            var act = () => Client.ParseField(field, VaultKey, LoginItem);
+            var field = new Client.DecryptedField(Type: 4, Name: "", Value: "", LinkedId: null);
+            var act = () => Client.ParseField(field, Client.DecryptItem(LoginItem, VaultKey));
 
             // Act
             var ex = Should.Throw<UnsupportedFeatureException>(act);
@@ -537,7 +532,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
         public void ResolveLinkedField_returns_mapped_value(int? linkedId, string expected)
         {
             // Arrange/Act
-            var value = Client.ResolveLinkedField(linkedId, VaultKey, LoginItem);
+            var value = Client.ResolveLinkedField(linkedId, Client.DecryptItem(LoginItem, VaultKey));
 
             // Assert
             value.ShouldBe(expected);
@@ -547,7 +542,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
         public void ResolveLinkedField_throws_on_unsupported_linked_id()
         {
             // Arrange
-            var act = () => Client.ResolveLinkedField(5, VaultKey, LoginItem);
+            var act = () => Client.ResolveLinkedField(5, Client.DecryptItem(LoginItem, VaultKey));
 
             // Act
             var ex = Should.Throw<UnsupportedFeatureException>(act);
@@ -958,6 +953,7 @@ namespace PasswordManagerAccess.Test.Bitwarden
             new()
             {
                 Id = "test-id",
+                Type = Model.ItemType.Login,
                 Login = new Model.LoginInfo
                 {
                     Username = "2.VljekSAM8OlXrGeo3feg4g==|zWnkxbTOPwRhq8w549i94Q==|Un5VXCsoowbqBvIMHqxzF1As5LV6LVuZTXyoJGiNkrU=",
