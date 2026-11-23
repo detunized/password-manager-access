@@ -725,6 +725,82 @@ namespace PasswordManagerAccess.Test.Bitwarden
             result.AsT2.ShouldBe(NoItem.Deleted);
         }
 
+        [Fact]
+        public void DecryptVaultKey_throws_on_wrong_password()
+        {
+            // Arrange
+            var profile = new Model.Profile { Email = "email", Key = EncryptedString };
+
+            // Act
+            var ex = Should.Throw<BadCredentialsException>(() => Client.DecryptVaultKey(profile, new byte[64]));
+
+            // Assert
+            ex.Message.ShouldContain("master password is incorrect");
+        }
+
+        [Fact]
+        public async Task ToCommonExceptions_maps_expired_token_to_bad_credentials()
+        {
+            // Act
+            var ex = await Should.ThrowAsync<BadCredentialsException>(
+                () => Client.ToCommonExceptions<int>(() => throw new Client.TokenExpiredException("expired"))
+            );
+
+            // Assert
+            ex.Message.ShouldContain("session has expired");
+        }
+
+        [Fact]
+        public async Task ToCommonExceptions_maps_crypto_error_to_internal_error()
+        {
+            // Act
+            var ex = await Should.ThrowAsync<InternalErrorException>(
+                () => Client.ToCommonExceptions<int>(() => throw new CryptoException("bad mac"))
+            );
+
+            // Assert
+            ex.Message.ShouldContain("bad mac");
+        }
+
+        [Fact]
+        public async Task ToCommonExceptions_passes_other_exceptions_through()
+        {
+            // Arrange
+            var original = new NetworkErrorException("offline");
+
+            // Act
+            var ex = await Should.ThrowAsync<NetworkErrorException>(() => Client.ToCommonExceptions<int>(() => throw original));
+
+            // Assert
+            ex.ShouldBeSameAs(original);
+        }
+
+        [Fact]
+        public async Task DisposeTransportOnError_maps_login_errors_to_common_exceptions()
+        {
+            // Act
+            // A faulted task, like an async login failing after an await
+            var act = () => Client.DisposeTransportOnError(new Settings(), _ => Task.FromException<Session>(new CryptoException("bad mac")));
+
+            // Assert
+            await act.ShouldThrowAsync<InternalErrorException>();
+        }
+
+        [Fact]
+        public async Task GetItem_throws_bad_credentials_when_token_cannot_be_refreshed()
+        {
+            // Arrange
+            var rest = new RestFlow { UseSystemJson = true }
+                .Get("{}", HttpStatusCode.Unauthorized)
+                .ToRestClient(BaseUrl);
+
+            // Act
+            var act = () => Client.GetItem("item-id", MakeSession(rest), DefaultCt);
+
+            // Assert
+            await act.ShouldThrowAsync<BadCredentialsException>();
+        }
+
         //
         // Helpers
         //

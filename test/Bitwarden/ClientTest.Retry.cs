@@ -116,7 +116,7 @@ public partial class ClientTest
         );
 
         // Act
-        await Should.ThrowAsync<Client.TokenExpiredException>(() => Client.DownloadVault(session, DefaultCt));
+        await Should.ThrowAsync<BadCredentialsException>(() => Client.DownloadVault(session, DefaultCt));
 
         // Assert
         ReadAuth(storage).ShouldBeNull();

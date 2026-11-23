@@ -53,32 +53,36 @@ public static class Client
     // This method performs a login in the API mode. The returned session can be used to download
     // the vault, if needed multiple times. When no longer needed LogOut should be called.
     // See single shot Open for more comments.
-    public static async Task<Session> LogIn(
+    public static Task<Session> LogIn(
         ClientInfoApi clientInfo,
         Settings settings,
         IAsyncSecureStorage storage,
         CancellationToken cancellationToken
-    )
-    {
-        var transport = new RestTransport(settings);
-        try
+    ) => DisposeTransportOnError(settings, transport => LogInApi(clientInfo, storage, transport, cancellationToken));
+
+    internal static Task<Session> DisposeTransportOnError(Settings settings, Func<RestTransport, Task<Session>> logIn) =>
+        ToCommonExceptions(async () =>
         {
-            return await LogInApi(clientInfo, storage, transport, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception)
-        {
-            transport.Dispose();
-            throw;
-        }
-    }
+            var transport = new RestTransport(settings);
+            try
+            {
+                return await logIn(transport).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                transport.Dispose();
+                throw;
+            }
+        });
 
     // This method downloads the vault from the server. The session must be obtained from LogIn.
-    public static async Task<Vault> DownloadVault(Session session, CancellationToken cancellationToken)
-    {
-        var encryptedVault = await TryRefreshTokenRetry(() => FetchVault(session.Rest, cancellationToken), session, cancellationToken)
-            .ConfigureAwait(false);
-        return DecryptVault(encryptedVault, session.Key);
-    }
+    public static Task<Vault> DownloadVault(Session session, CancellationToken cancellationToken) =>
+        ToCommonExceptions(async () =>
+        {
+            var encryptedVault = await TryRefreshTokenRetry(() => FetchVault(session.Rest, cancellationToken), session, cancellationToken)
+                .ConfigureAwait(false);
+            return DecryptVault(encryptedVault, session.Key);
+        });
 
     // This method logs out the session. Call this when the session is no longer needed.
     // After that the session object could not be used anymore. The behavior is undefined
@@ -99,28 +103,48 @@ public static class Client
     }
 
     // This method fetches a single item from the vault by its ID. The session must be obtained from LogIn.
-    public static async Task<OneOf<Account, SshKey, NoItem>> GetItem(string itemId, Session session, CancellationToken cancellationToken)
-    {
-        var maybeItem = await TryRefreshTokenRetry(
-                () => FetchItemAndMaybeFoldersAndCollections(itemId, session, cancellationToken),
-                session,
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-
-        return maybeItem.Value switch
+    public static Task<OneOf<Account, SshKey, NoItem>> GetItem(string itemId, Session session, CancellationToken cancellationToken) =>
+        ToCommonExceptions(async () =>
         {
-            Model.Item item => ParseItem(item, session),
-            NoItem noItem => noItem,
-            _ => throw new InternalErrorException("Logic error"),
-        };
-    }
+            var maybeItem = await TryRefreshTokenRetry(
+                    () => FetchItemAndMaybeFoldersAndCollections(itemId, session, cancellationToken),
+                    session,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+
+            return maybeItem.Value switch
+            {
+                Model.Item item => ParseItem(item, session),
+                NoItem noItem => noItem,
+                _ => throw new InternalErrorException("Logic error"),
+            };
+        });
 
     //
     // Internal
     //
 
     internal static string GenerateRandomDeviceId() => Guid.NewGuid().ToString();
+
+    // Only the Common exceptions leave the public API, the internal ones are mapped to them
+    internal static async Task<T> ToCommonExceptions<T>(Func<Task<T>> func)
+    {
+        try
+        {
+            return await func().ConfigureAwait(false);
+        }
+        catch (TokenExpiredException e)
+        {
+            // The token is rejected and can't be refreshed
+            throw new BadCredentialsException("The session has expired, please log in again", e);
+        }
+        catch (CryptoException e)
+        {
+            // DecryptVaultKey reports a wrong password, so anything else that fails to decrypt is corrupted data
+            throw new InternalErrorException($"Failed to decrypt the vault data: {e.Message}", e);
+        }
+    }
 
     // Call `func` and if it fails because of the expired token, try to refresh the token and call `func` again
     internal static async Task<T> TryRefreshTokenRetry<T>(Func<Task<T>> func, Session session, CancellationToken cancellationToken)
@@ -572,7 +596,15 @@ public static class Client
 
         // The newer vaults have a key stored in the profile section. It's encrypted
         // with the derived key, with is effectively a KEK now.
-        return DecryptToBytes(profile.Key, derivedKey);
+        try
+        {
+            return DecryptToBytes(profile.Key, derivedKey);
+        }
+        catch (CryptoException e)
+        {
+            // The MAC check fails when the key is derived from a wrong password
+            throw new BadCredentialsException("The master password is incorrect", e);
+        }
     }
 
     // Null if not present
