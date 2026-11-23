@@ -19,21 +19,24 @@ namespace PasswordManagerAccess.Test.Bitwarden
         [Theory]
         [InlineData(null)]
         [InlineData("")]
-        public void MakeRestClient_throws_on_null_or_empty_base_url(string baseUrl)
+        [InlineData(" ")]
+        [InlineData("base.url")]
+        [InlineData("ftp://base.url")]
+        [InlineData("https://base.url:99999")]
+        [InlineData("https://base.url/?tenant=1")]
+        [InlineData("http://localhost:8080/bitwarden#")]
+        [InlineData("http://localhost /")]
+        [InlineData("https://base.url?")]
+        public void MakeRestClient_throws_on_invalid_base_url(string baseUrl)
         {
-            // Arrange
-            var act = () => Client.MakeRestClient(baseUrl, new RestFlow());
-
-            // Act
-            var ex = Should.Throw<ArgumentException>(act);
-
-            // Assert
-            ex.Message.ShouldContain("Base URL must not be null or empty");
+            // Act & Assert
+            Should.Throw<BadCredentialsException>(() => Client.MakeRestClient(baseUrl, new RestFlow())).Message.ShouldContain("base URL");
         }
 
         [Theory]
         [InlineData("https://base.url")]
         [InlineData("https://base.url/")]
+        [InlineData(" https://base.url/ ")]
         public void MakeRestClient_sets_base_url_without_trailing_slash(string baseUrl)
         {
             // Arrange/Act

@@ -440,14 +440,28 @@ public static class Client
         );
     }
 
+    internal static string NormalizeBaseUrl(string? baseUrl)
+    {
+        var trimmed = baseUrl?.Trim().TrimEnd('/') ?? "";
+
+        // A query or a fragment would swallow the API paths appended to the base URL. Uri ignores some whitespace.
+        var isValid =
+            Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            && uri.Scheme is "http" or "https"
+            && !trimmed.Any(c => c is '?' or '#' || char.IsWhiteSpace(c));
+
+        if (isValid)
+            return trimmed;
+
+        // The URL isn't in the message, since it might contain a secret
+        throw new BadCredentialsException("The base URL must be an absolute HTTP or HTTPS URL without a query or a fragment");
+    }
+
     internal static RestClient MakeRestClient(string baseUrl, IRestTransport transport, bool retryTransientFailures = true)
     {
-        if (baseUrl.IsNullOrEmpty())
-            throw new ArgumentException("Base URL must not be null or empty", nameof(baseUrl));
-
         return new RestClient(
             transport,
-            baseUrl.TrimEnd('/'),
+            NormalizeBaseUrl(baseUrl),
             defaultHeaders: DefaultRestHeaders,
             useSystemJson: true,
             retryTransientFailures: retryTransientFailures
