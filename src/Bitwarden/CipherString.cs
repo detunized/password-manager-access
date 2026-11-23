@@ -3,6 +3,7 @@
 
 #nullable enable
 
+using System;
 using System.Linq;
 using PasswordManagerAccess.Common;
 
@@ -73,7 +74,7 @@ internal class CipherString
                 throw MakeError("Invalid/unsupported cipher string format");
         }
 
-        return new CipherString(mode, iv.Decode64(), ciphertext.Decode64(), mac.Decode64());
+        return new CipherString(mode, DecodeBase64(iv), DecodeBase64(ciphertext), DecodeBase64(mac));
     }
 
     // Special forced RSA parsing mode. The original implementation treats RSA strings
@@ -109,7 +110,7 @@ internal class CipherString
             _ => throw MakeError("Invalid RSA cipher string format"),
         };
 
-        return new CipherString(mode, new byte[0], ciphertext.Decode64(), mac);
+        return new CipherString(mode, new byte[0], DecodeBase64(ciphertext), mac);
     }
 
     public CipherString(CipherMode mode, byte[] iv, byte[] ciphertext, byte[] mac)
@@ -140,6 +141,18 @@ internal class CipherString
     //
     // Private
     //
+
+    internal static byte[] DecodeBase64(string s)
+    {
+        try
+        {
+            return s.Decode64();
+        }
+        catch (FormatException e)
+        {
+            throw new InternalErrorException("Invalid base64 in the cipher string", e);
+        }
+    }
 
     private static CipherMode ParseCipherMode(string s)
     {

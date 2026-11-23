@@ -106,6 +106,23 @@ namespace PasswordManagerAccess.Test.Bitwarden
         }
 
         [Theory]
+        [InlineData("2.!|Y2lwaGVydGV4dA==|bWFj")]
+        [InlineData("2.aXY=|!|bWFj")]
+        [InlineData("2.aXY=|Y2lwaGVydGV4dA==|!")]
+        public void Parse_throws_on_invalid_base64(string invalid)
+        {
+            // Act & Assert
+            Should.Throw<InternalErrorException>(() => CipherString.Parse(invalid)).Message.ShouldContain("Invalid base64");
+        }
+
+        [Fact]
+        public void ParseRsa_throws_on_invalid_base64()
+        {
+            // Act & Assert
+            Should.Throw<InternalErrorException>(() => CipherString.ParseRsa("4.!")).Message.ShouldContain("Invalid base64");
+        }
+
+        [Theory]
         [InlineData("7.")]
         [InlineData("A.")]
         public void Parse_throws_on_invalid_cipher_mode(string invalid)
