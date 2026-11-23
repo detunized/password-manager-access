@@ -331,6 +331,25 @@ namespace PasswordManagerAccess.Test.Bitwarden
         }
 
         [Fact]
+        public void DecryptVault_keeps_other_items_when_organization_has_no_key()
+        {
+            // Arrange
+            var fixture = LoadVaultFixture("vault-with-collections");
+            var unknown = fixture.Ciphers[0] with { OrganizationId = "unknown-org" };
+            var collection = fixture.Collections[0] with { Id = "unknown-collection", OrganizationId = "unknown-org" };
+            var encrypted = fixture with { Ciphers = [unknown, .. fixture.Ciphers[1..]], Collections = [.. fixture.Collections, collection] };
+            var expected = Client.DecryptVault(fixture, KekForVaultWithCollections);
+
+            // Act
+            var vault = Client.DecryptVault(encrypted, KekForVaultWithCollections);
+
+            // Assert
+            vault.Collections.Length.ShouldBe(expected.Collections.Length);
+            (vault.Accounts.Length + vault.SshKeys.Length).ShouldBe(expected.Accounts.Length + expected.SshKeys.Length - 1);
+            vault.ParseErrors.ShouldHaveSingleItem().Message.ShouldContain("log in again");
+        }
+
+        [Fact]
         public void DecryptVault_returns_collections()
         {
             // Arrange/Act
@@ -723,6 +742,73 @@ namespace PasswordManagerAccess.Test.Bitwarden
             // Assert
             result.IsT2.ShouldBeTrue();
             result.AsT2.ShouldBe(NoItem.Deleted);
+        }
+
+        [Fact]
+        public void FindKey_returns_vault_key_without_organization()
+        {
+            // Act
+            var key = Client.FindKey(null, VaultKey, OrgKeys);
+
+            // Assert
+            key.ShouldBe(VaultKey);
+        }
+
+        [Fact]
+        public void FindKey_returns_organization_key()
+        {
+            // Act
+            var key = Client.FindKey("d9e85d3d-72bb-4269-a50d-b2ea00bf3505", VaultKey, OrgKeys);
+
+            // Assert
+            key.ShouldBe(OrgKeys["d9e85d3d-72bb-4269-a50d-b2ea00bf3505"]);
+        }
+
+        [Fact]
+        public void FindKey_throws_on_unknown_organization()
+        {
+            // Act
+            var ex = Should.Throw<InternalErrorException>(() => Client.FindKey("unknown-org", VaultKey, OrgKeys));
+
+            // Assert
+            ex.Message.ShouldContain("log in again");
+        }
+
+        [Fact]
+        public void ParseCollections_skips_unknown_organization()
+        {
+            // Arrange
+            var collections = new[]
+            {
+                new Model.Collection
+                {
+                    Id = "collection-id",
+                    Name = EncryptedString,
+                    OrganizationId = "unknown-org",
+                },
+            };
+
+            // Act
+            var parsed = Client.ParseCollections(collections, VaultKey, OrgKeys);
+
+            // Assert
+            parsed.ShouldBeEmpty();
+        }
+
+        [Fact]
+        public void ParseVaultItem_throws_on_unknown_organization()
+        {
+            // Arrange
+            var item = LoginItem with
+            {
+                OrganizationId = "unknown-org",
+            };
+
+            // Act
+            var ex = Should.Throw<InternalErrorException>(() => Client.ParseVaultItem(item, VaultKey, OrgKeys, Folders, Collections));
+
+            // Assert
+            ex.Message.ShouldContain("log in again");
         }
 
         [Fact]

@@ -632,15 +632,18 @@ public static class Client
         Dictionary<string, byte[]> orgKeys
     )
     {
-        return collections.ToDictionary(
-            x => x.Id,
-            x => new Collection(
-                id: x.Id,
-                name: DecryptToString(x.Name, x.OrganizationId.IsNullOrEmpty() ? vaultKey : orgKeys[x.OrganizationId]),
-                organizationId: x.OrganizationId ?? "",
-                hidePasswords: x.HidePasswords
-            )
-        );
+        // A collection of an organization without a key is skipped. Its items fail to parse on their own, the rest are fine.
+        return collections
+            .Where(x => x.OrganizationId.IsNullOrEmpty() || orgKeys.ContainsKey(x.OrganizationId))
+            .ToDictionary(
+                x => x.Id,
+                x => new Collection(
+                    id: x.Id,
+                    name: DecryptToString(x.Name, FindKey(x.OrganizationId, vaultKey, orgKeys)),
+                    organizationId: x.OrganizationId ?? "",
+                    hidePasswords: x.HidePasswords
+                )
+            );
     }
 
     internal static (Account[], SshKey[], ParseError[]) ParseAccounts(
@@ -743,6 +746,21 @@ public static class Client
         };
     }
 
+    // TODO: GetItem uses the organization keys from the login, so an organization joined after that has no key.
+    // Refetch api/accounts/profile with Session.Key and retry instead of asking to log in again.
+    internal static byte[] FindKey(string? organizationId, byte[] vaultKey, Dictionary<string, byte[]> orgKeys)
+    {
+        if (organizationId.IsNullOrEmpty())
+            return vaultKey;
+
+        if (orgKeys.TryGetValue(organizationId, out var orgKey))
+            return orgKey;
+
+        throw new InternalErrorException(
+            $"There is no key for the organization '{organizationId}', log in again to get the keys of new organizations"
+        );
+    }
+
     internal static (VaultItem, byte[] key) ParseVaultItem(
         Model.Item item,
         byte[] vaultKey,
@@ -752,7 +770,7 @@ public static class Client
     )
     {
         // The item is encrypted with either the vault key or the org key.
-        var key = item.OrganizationId.IsNullOrEmpty() ? vaultKey : orgKeys[item.OrganizationId];
+        var key = FindKey(item.OrganizationId, vaultKey, orgKeys);
 
         // Newer items (from approx. Aug 2024) have a unique item key attached.
         if (!item.Key.IsNullOrEmpty())
