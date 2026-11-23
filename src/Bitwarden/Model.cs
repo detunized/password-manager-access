@@ -292,7 +292,10 @@ internal static class Model
         public Auth? Auth { get; init; }
     }
 
-    // The JSON names match the old "auth" value, so the old value parses with this type
+    // The JSON names match the old "auth" value, so the old value parses with this type.
+    // TODO: The stored tokens are reused without checking which base URL, client ID or SSO organization they're for.
+    // Store those too and skip the tokens when they don't match, in case an app shares the storage between accounts.
+    // First decide if the library should handle this, or the app should wipe the storage when the credentials change.
     internal record Auth
     {
         [JsonPropertyName("authToken")]

@@ -199,6 +199,7 @@ public static class Client
 
         // Try to skip the login if we have a stored token from the last time
         var state = await LoadState(storage, cancellationToken).ConfigureAwait(false);
+        // TODO: This token might be for another base URL, client ID or SSO organization, see Model.Auth
         var storedAuth = state.Auth;
         if (storedAuth != null && storedAuth.ExpiresAt > DateTime.UtcNow + TokenRefreshThreshold)
         {
