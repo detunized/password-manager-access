@@ -630,10 +630,12 @@ public static class Client
         }
     }
 
-    // Null if not present
+    // Null if not present. The newer servers have it in the account keys and keep the old field for compatibility.
     internal static byte[]? DecryptPrivateKey(Model.Profile profile, byte[] vaultKey)
     {
-        return profile.PrivateKey.IsNullOrEmpty() ? null : DecryptToBytes(profile.PrivateKey, vaultKey);
+        var wrappedPrivateKey = profile.AccountKeys?.PublicKeyEncryptionKeyPair?.WrappedPrivateKey;
+        var privateKey = wrappedPrivateKey.IsNullOrEmpty() ? profile.PrivateKey : wrappedPrivateKey;
+        return privateKey.IsNullOrEmpty() ? null : DecryptToBytes(privateKey, vaultKey);
     }
 
     internal static Dictionary<string, byte[]> DecryptOrganizationKeys(Model.Profile profile, byte[] privateKey)

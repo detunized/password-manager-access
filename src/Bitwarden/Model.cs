@@ -83,9 +83,27 @@ internal static class Model
         [JsonPropertyName("privateKey")]
         public string? PrivateKey { get; init; }
 
+        // Optional, as only the newer servers send it. They still send privateKey for the older clients.
+        [JsonPropertyName("accountKeys")]
+        public AccountKeys? AccountKeys { get; init; }
+
         // Optional, as it's only present for users org users. Most of the time it's an empty array though.
         [JsonPropertyName("organizations")]
         public Organization[]? Organizations { get; init; }
+    }
+
+    public record AccountKeys
+    {
+        // Optional, as only the newer servers send it. Profile.PrivateKey is used without it.
+        [JsonPropertyName("publicKeyEncryptionKeyPair")]
+        public PublicKeyEncryptionKeyPair? PublicKeyEncryptionKeyPair { get; init; }
+    }
+
+    public record PublicKeyEncryptionKeyPair
+    {
+        // Optional, as only the newer servers send it. Profile.PrivateKey is used without it.
+        [JsonPropertyName("wrappedPrivateKey")]
+        public string? WrappedPrivateKey { get; init; }
     }
 
     public record Organization

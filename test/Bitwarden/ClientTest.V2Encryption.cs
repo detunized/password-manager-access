@@ -44,6 +44,59 @@ public partial class ClientTest
     }
 
     [Fact]
+    public void DecryptPrivateKey_uses_account_keys_without_legacy_private_key()
+    {
+        // Arrange
+        var fixture = LoadVaultFixture("vault-v2-encryption");
+        var profile = fixture.Profile with { PrivateKey = null };
+
+        // Act
+        var privateKey = Client.DecryptPrivateKey(profile, V2UserKey);
+
+        // Assert
+        GetModulus(privateKey).ShouldBe(V2PublicKeyModulus);
+    }
+
+    [Fact]
+    public void DecryptPrivateKey_prefers_account_keys_to_legacy_private_key()
+    {
+        // Arrange
+        var fixture = LoadVaultFixture("vault-v2-encryption");
+
+        // The folder name decrypts with the same key, but it's not a private key
+        var profile = fixture.Profile with
+        {
+            PrivateKey = fixture.Folders[0].Name,
+        };
+
+        // Act
+        var privateKey = Client.DecryptPrivateKey(profile, V2UserKey);
+
+        // Assert
+        GetModulus(privateKey).ShouldBe(V2PublicKeyModulus);
+    }
+
+    [Fact]
+    public void DecryptPrivateKey_uses_legacy_private_key_without_account_key_pair()
+    {
+        // Arrange
+        var fixture = LoadVaultFixture("vault-v2-encryption");
+        var noKeyPair = fixture.Profile with { AccountKeys = new Model.AccountKeys { PublicKeyEncryptionKeyPair = null } };
+        var emptyKey = fixture.Profile with
+        {
+            AccountKeys = new Model.AccountKeys { PublicKeyEncryptionKeyPair = new Model.PublicKeyEncryptionKeyPair { WrappedPrivateKey = "" } },
+        };
+
+        // Act
+        var fromNoKeyPair = Client.DecryptPrivateKey(noKeyPair, V2UserKey);
+        var fromEmptyKey = Client.DecryptPrivateKey(emptyKey, V2UserKey);
+
+        // Assert
+        GetModulus(fromNoKeyPair).ShouldBe(V2PublicKeyModulus);
+        GetModulus(fromEmptyKey).ShouldBe(V2PublicKeyModulus);
+    }
+
+    [Fact]
     public void DecryptVaultKey_throws_on_incorrect_v2_password()
     {
         // Arrange
