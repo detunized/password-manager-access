@@ -621,7 +621,7 @@ public static class Client
         // with the derived key, with is effectively a KEK now.
         try
         {
-            return DecryptToBytes(profile.Key, derivedKey);
+            return DecryptKeyToBytes(profile.Key, derivedKey);
         }
         catch (CryptoException e)
         {
@@ -797,7 +797,7 @@ public static class Client
 
         // Newer items (from approx. Aug 2024) have a unique item key attached.
         if (!item.Key.IsNullOrEmpty())
-            key = DecryptToBytes(item.Key, key);
+            key = DecryptKeyToBytes(item.Key, key);
 
         var parsedItem = new VaultItem
         {
@@ -859,6 +859,12 @@ public static class Client
     internal static byte[] DecryptToBytes(string s, byte[] key)
     {
         return CipherString.Parse(s).Decrypt(key);
+    }
+
+    // Returns a 32 or 64 byte legacy key or a padded COSE key, see CipherString.DecryptKey
+    internal static byte[] DecryptKeyToBytes(string s, byte[] key)
+    {
+        return CipherString.Parse(s).DecryptKey(key);
     }
 
     // Looks like the original implementation treats RSA strings differently in some contexts.
