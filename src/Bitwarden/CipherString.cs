@@ -23,6 +23,9 @@ internal enum CipherMode
     // RSA/HMAC modes seem to be deprecated (why?)
     Rsa2048OaepSha256HmacSha256 = 5,
     Rsa2048OaepSha1HmacSha256 = 6,
+
+    // V2 encryption: a COSE_Encrypt0 message that names its algorithm and key
+    CoseEncrypt0 = 7,
 }
 
 internal class CipherString
@@ -47,6 +50,8 @@ internal class CipherString
             case 2:
                 onPipe = onDot[1].Split('|');
                 mode = ParseCipherMode(onDot[0]);
+                if (mode == CipherMode.CoseEncrypt0 && onPipe.Length != 1)
+                    throw MakeError("Invalid/unsupported cipher string format");
                 break;
             default:
                 throw MakeError("Invalid/unsupported cipher string format");
@@ -134,8 +139,29 @@ internal class CipherString
             CipherMode.Rsa2048OaepSha1 => DecryptRsa2048OaepSha1(key),
             CipherMode.Rsa2048OaepSha256HmacSha256 => DecryptRsa2048OaepSha256HmacSha256(key),
             CipherMode.Rsa2048OaepSha1HmacSha256 => DecryptRsa2048OaepSha1HmacSha256(key),
+            CipherMode.CoseEncrypt0 => DecryptCoseEncrypt0(key).Content,
             _ => throw MakeError($"Invalid cipher mode: {Mode}"),
         };
+    }
+
+    // Decrypts an encrypted symmetric key. The result is a 32 or 64 byte legacy key or a padded COSE key, so the keys
+    // are told apart by their length.
+    public byte[] DecryptKey(byte[] key)
+    {
+        if (Mode != CipherMode.CoseEncrypt0)
+            return ValidateEncodedKey(Decrypt(key));
+
+        var (content, contentType) = DecryptCoseEncrypt0(key);
+        switch (contentType)
+        {
+            case Cose.ContentTypeLegacyKey:
+                return ValidateEncodedKey(content);
+            case Cose.ContentFormatCoseKey:
+                Cose.Key.Parse(content);
+                return Cose.Pad(content, Cose.MinPaddedKeyLength);
+            default:
+                throw MakeError($"Unsupported encrypted key content type: {contentType}");
+        }
     }
 
     //
@@ -165,6 +191,7 @@ internal class CipherString
             "4" => CipherMode.Rsa2048OaepSha1,
             "5" => CipherMode.Rsa2048OaepSha256HmacSha256,
             "6" => CipherMode.Rsa2048OaepSha1HmacSha256,
+            "7" => CipherMode.CoseEncrypt0,
             _ => throw MakeError($"Invalid/unsupported cipher mode: {s}"),
         };
     }
@@ -204,6 +231,12 @@ internal class CipherString
                     throw MakeError($"Ciphertext must be 256 bytes long, got {ciphertext.Length}");
                 if (mac.Length != 32)
                     throw MakeError($"MAC must be 32 bytes long, got {mac.Length}");
+                break;
+            case CipherMode.CoseEncrypt0:
+                if (iv.Length != 0 || mac.Length != 0)
+                    throw MakeError("IV and MAC are not supported in COSE mode");
+                if (ciphertext.Length == 0)
+                    throw MakeError("COSE message must not be empty");
                 break;
             default:
                 throw MakeError("Invalid cipher mode");
@@ -280,5 +313,41 @@ internal class CipherString
     {
         // The original code ignores the MAC
         return DecryptRsa2048OaepSha1(key);
+    }
+
+    // In the legacy key encoding a COSE key is padded to tell it apart from the 32 and 64 byte keys
+    internal static byte[] ValidateEncodedKey(byte[] key)
+    {
+        if (key.Length > 64)
+            Cose.Key.ParsePadded(key);
+        else if (key.Length is not (32 or 64))
+            throw MakeError($"Key must be 32 or 64 bytes long or a padded COSE key, got {key.Length} bytes");
+
+        return key;
+    }
+
+    // Returns the decrypted content without the padding and the content type from the protected header
+    internal (byte[] Content, object? ContentType) DecryptCoseEncrypt0(byte[] key)
+    {
+        var message = Cose.Encrypt0.Parse(Ciphertext);
+        if (message.ContentType == null)
+            throw MakeError("COSE message has no content type");
+
+        var content = Cose.Decrypt(message, ParseCoseKey(key));
+
+        if (message.ContentType is Cose.ContentTypePaddedUtf8)
+            content = Cose.Unpad(content);
+
+        return (content, message.ContentType);
+    }
+
+    internal static Cose.Key ParseCoseKey(byte[] key)
+    {
+        return key.Length switch
+        {
+            64 => Cose.Key.FromLegacy(key),
+            > 64 => Cose.Key.ParsePadded(key),
+            _ => throw MakeError($"COSE messages can't be decrypted with a {key.Length} byte key"),
+        };
     }
 }
