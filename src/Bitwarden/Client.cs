@@ -190,7 +190,7 @@ public static class Client
                 var kdfInfo = await GetKdfInfo(encryptedProfile.Email, rest, cancellationToken).ConfigureAwait(false);
 
                 // 4. Decrypt the profile and make a session
-                return await DecryptProfileToSession(encryptedProfile, clientInfo.Password, kdfInfo, storage, rest, storedAuth.RefreshToken)
+                return await DecryptProfileToSession(encryptedProfile, clientInfo.Password.Value, kdfInfo, storage, rest, storedAuth.RefreshToken)
                     .ConfigureAwait(false);
             }
             catch (TokenExpiredException)
@@ -216,8 +216,8 @@ public static class Client
         LogInGeneric(
             clientInfo.ClientId,
             deviceId,
-            clientInfo.Password,
-            new Dictionary<string, string> { ["client_secret"] = clientInfo.ClientSecret, ["grant_type"] = "client_credentials" },
+            clientInfo.Password.Value,
+            new Dictionary<string, string> { ["client_secret"] = clientInfo.ClientSecret.Value, ["grant_type"] = "client_credentials" },
             storage,
             rest,
             rest,
