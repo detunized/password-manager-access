@@ -84,6 +84,59 @@ public partial class ClientTest
         folders.Values.ShouldBe(["V2 Folder"]);
     }
 
+    [Fact]
+    public void DecryptVault_decrypts_v2_accounts()
+    {
+        // Arrange
+        var fixture = LoadVaultFixture("vault-v2-encryption");
+
+        // Act
+        var vault = Client.DecryptVault(fixture, V2MasterKey);
+
+        // Assert
+        vault.ParseErrors.ShouldBeEmpty();
+        vault.Accounts.Length.ShouldBe(2);
+
+        var login = vault.Accounts[0];
+        login.Id.ShouldBe("93818c04-c14d-4999-ba60-b50b0181eb88");
+        login.Name.ShouldBe("V2 Login");
+        login.Note.ShouldBe("V2 login notes");
+        login.Username.ShouldBe("v2-user");
+        login.Password.ShouldBe("v2-password");
+        login.Url.ShouldBe("https://v2.example.com");
+        login.Totp.ShouldBe("JBSWY3DPEHPK3PXP");
+        login.Folder.ShouldBe("");
+        login.CustomFields.ShouldBe([new CustomField("Field text", "field value"), new CustomField("Field hidden", "hidden value")]);
+
+        var inFolder = vault.Accounts[1];
+        inFolder.Name.ShouldBe("V2 Login in folder");
+        inFolder.Note.ShouldBe("");
+        inFolder.Username.ShouldBe("folder-user");
+        inFolder.Password.ShouldBe("folder-password");
+        inFolder.Url.ShouldBe("https://folder.example.com");
+        inFolder.Totp.ShouldBe("");
+        inFolder.Folder.ShouldBe("V2 Folder");
+        inFolder.CustomFields.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void DecryptVault_decrypts_v2_ssh_keys()
+    {
+        // Arrange
+        var fixture = LoadVaultFixture("vault-v2-encryption");
+
+        // Act
+        var vault = Client.DecryptVault(fixture, V2MasterKey);
+
+        // Assert
+        var sshKey = vault.SshKeys.ShouldHaveSingleItem();
+        sshKey.Name.ShouldBe("V2 SSH key");
+        sshKey.Note.ShouldBe("ssh notes");
+        sshKey.PrivateKey.ShouldStartWith("-----BEGIN OPENSSH PRIVATE KEY-----");
+        sshKey.PublicKey.ShouldStartWith("ssh-ed25519 ");
+        sshKey.Fingerprint.ShouldStartWith("SHA256:");
+    }
+
     //
     // Helpers
     //

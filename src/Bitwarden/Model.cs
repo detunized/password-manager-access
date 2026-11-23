@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace PasswordManagerAccess.Bitwarden;
@@ -169,6 +170,23 @@ internal static class Model
 
         [JsonPropertyName("sshKey")]
         public SshKeyInfo? SshKey { get; init; }
+
+        // Optional, as it's only used by the V2 items to keep the sealed blob. The legacy items have their unencrypted
+        // metadata here, which used to be an object and now is a string with JSON in it.
+        [JsonPropertyName("data")]
+        public JsonElement? Data { get; init; }
+    }
+
+    public record SealedCipherBlob
+    {
+        [JsonPropertyName("format_version")]
+        public required int FormatVersion { get; init; }
+
+        [JsonPropertyName("wrapped_cek")]
+        public required string WrappedCek { get; init; }
+
+        [JsonPropertyName("envelope")]
+        public required string Envelope { get; init; }
     }
 
     public record Field

@@ -848,6 +848,10 @@ public static class Client
         if (!item.Key.IsNullOrEmpty())
             key = DecryptKeyToBytes(item.Key, key);
 
+        // The V2 items have everything in a sealed blob
+        if (CipherBlob.TryParse(item.Data) is { } blob)
+            return CipherBlob.Decrypt(blob, key);
+
         // Only the data of the item's own type is decrypted, so a leftover of another type can't fail the item
         var login = item.Type == Model.ItemType.Login && item.Login is { } l ? DecryptLogin(l, key) : null;
         var sshKey = item.Type == Model.ItemType.SshKey && item.SshKey is { } k ? DecryptSshKey(k, key) : null;
