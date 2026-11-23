@@ -1027,7 +1027,7 @@ public static class Client
     }
 
     private const string AppName = "cli";
-    private const string CliVersion = "2025.2.0";
+    private const string CliVersion = "2026.11.1";
 
     private const string StateKey = "state";
     private const string AuthKey = "auth";
