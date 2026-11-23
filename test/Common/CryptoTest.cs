@@ -350,12 +350,10 @@ namespace PasswordManagerAccess.Test.Common
         [MemberData(nameof(XChaCha20Poly1305TestCases))]
         public void DecryptXChaCha20Poly1305_decrypts_ciphertext(CryptoTestVectors.XChaCha20Poly1305TestVector v)
         {
-            // TODO: Associated data is not supported yet
-            if (v.AssociatedData.Length > 0)
-                return;
+            // Act
+            var plaintext = Crypto.DecryptXChaCha20Poly1305(v.Ciphertext, v.Nonce, v.Key, v.AssociatedData);
 
-            var plaintext = Crypto.DecryptXChaCha20Poly1305(v.Ciphertext, v.Nonce, v.Key);
-
+            // Assert
             Assert.Equal(v.Plaintext, plaintext);
         }
 
@@ -363,14 +361,10 @@ namespace PasswordManagerAccess.Test.Common
         [MemberData(nameof(XChaCha20Poly1305TestCases))]
         public void DecryptXChaCha20Poly1305_throws_on_corrupt_data(CryptoTestVectors.XChaCha20Poly1305TestVector v)
         {
-            // TODO: Associated data is not supported yet
-            if (v.AssociatedData.Length > 0)
-                return;
-
-            static void Check(byte[] ciphertext, byte[] nonce, byte[] key)
+            static void Check(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
             {
                 Exceptions.AssertThrowsCrypto(
-                    () => Crypto.DecryptXChaCha20Poly1305(ciphertext, nonce, key),
+                    () => Crypto.DecryptXChaCha20Poly1305(ciphertext, nonce, key, associatedData),
                     "Tag doesn't match, the data is corrupted or the key is incorrect"
                 );
             }
@@ -382,9 +376,12 @@ namespace PasswordManagerAccess.Test.Common
                 return corrupted;
             }
 
-            Check(Corrupt(v.Ciphertext), v.Nonce, v.Key);
-            Check(v.Ciphertext, Corrupt(v.Nonce), v.Key);
-            Check(v.Ciphertext, v.Nonce, Corrupt(v.Key));
+            // Act/Assert
+            Check(Corrupt(v.Ciphertext), v.Nonce, v.Key, v.AssociatedData);
+            Check(v.Ciphertext, Corrupt(v.Nonce), v.Key, v.AssociatedData);
+            Check(v.Ciphertext, v.Nonce, Corrupt(v.Key), v.AssociatedData);
+            if (v.AssociatedData.Length > 0)
+                Check(v.Ciphertext, v.Nonce, v.Key, Corrupt(v.AssociatedData));
         }
 
         //

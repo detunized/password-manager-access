@@ -806,6 +806,34 @@ namespace PasswordManagerAccess.Test.Common
                     "543a2bbf52fd999027ae7c297353f3ce986f810bc2382583d0a81fda5939e4c87b6e8d262790cd614d6f"
                     + "753d8035b32adf43acc7f6d4c2c44289538928564b6587c2fcb99de1d8e34ffff323",
             },
+            // Generated with golang.org/x/crypto/chacha20poly1305 to cover associated data of 16 bytes and longer
+            new XChaCha20Poly1305TestVector
+            {
+                PlaintextHex = "42697477617264656e20434f534520456e6372797074302077697468206c6f6e67206173736f6369617465642064617461",
+                AssociatedDataHex = "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+                KeyHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+                NonceHex = "404142434445464748494a4b4c4d4e4f5051525354555657",
+                CiphertextHex =
+                    "96507107b1921d73e1d4c4f1fcd945d7fcd9dfbd632d63ba1d58892d29684cfe71d9631d26fde7799ec691282abebb85fa3cea859c14c9a119a93a5e34e23ddf57",
+            },
+            new XChaCha20Poly1305TestVector
+            {
+                PlaintextHex = "42697477617264656e20434f534520456e6372797074302077697468206c6f6e67206173736f6369617465642064617461",
+                AssociatedDataHex = "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0",
+                KeyHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+                NonceHex = "404142434445464748494a4b4c4d4e4f5051525354555657",
+                CiphertextHex =
+                    "96507107b1921d73e1d4c4f1fcd945d7fcd9dfbd632d63ba1d58892d29684cfe71d9631d26fde7799ec691282abebb85faac8d860c6003753b78f2717438dacefe",
+            },
+            new XChaCha20Poly1305TestVector
+            {
+                PlaintextHex = "42697477617264656e20434f534520456e6372797074302077697468206c6f6e67206173736f6369617465642064617461",
+                AssociatedDataHex = "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0",
+                KeyHex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+                NonceHex = "404142434445464748494a4b4c4d4e4f5051525354555657",
+                CiphertextHex =
+                    "96507107b1921d73e1d4c4f1fcd945d7fcd9dfbd632d63ba1d58892d29684cfe71d9631d26fde7799ec691282abebb85fa208c2582091d88409153b49783aa668b",
+            },
         };
     }
 }

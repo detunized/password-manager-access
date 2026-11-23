@@ -381,7 +381,10 @@ namespace PasswordManagerAccess.Common
         // XChaCha20Poly1305
         //
 
-        internal static byte[] DecryptXChaCha20Poly1305(byte[] ciphertext, byte[] nonce, byte[] key)
+        internal static byte[] DecryptXChaCha20Poly1305(byte[] ciphertext, byte[] nonce, byte[] key) =>
+            DecryptXChaCha20Poly1305(ciphertext, nonce, key, []);
+
+        internal static byte[] DecryptXChaCha20Poly1305(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
         {
             if (ciphertext.Length < 16)
                 throw new InternalErrorException($"Ciphertext must be at least 16 bytes long, got {ciphertext.Length}");
@@ -398,26 +401,14 @@ namespace PasswordManagerAccess.Common
 
             // Verify the Poly1305 tag.
             var length = ciphertext.Length - 16;
-            var blockLength = length / Poly1305.BlockSize * Poly1305.BlockSize;
             Span<byte> block = stackalloc byte[Poly1305.BlockSize];
 
             var poly = new Poly1305(polyKey);
-
-            // TODO: Update the tag with associated data.
-
-            // Ciphertext
-            poly.Update(ciphertext.AsSpan().Slice(0, blockLength));
-
-            // Pad the last block with zeroes
-            if (length > blockLength)
-            {
-                block.Fill(0);
-                ciphertext.AsSpan().Slice(blockLength, length - blockLength).CopyTo(block);
-                poly.Update(block);
-            }
+            UpdatePoly1305Padded(ref poly, associatedData, block);
+            UpdatePoly1305Padded(ref poly, ciphertext.AsSpan(0, length), block);
 
             // Write lengths
-            Unsafe.WriteUnaligned(ref block[0], 0UL);
+            Unsafe.WriteUnaligned(ref block[0], (ulong)associatedData.Length);
             Unsafe.WriteUnaligned(ref block[8], (ulong)length);
             poly.Update(block);
 
@@ -430,6 +421,20 @@ namespace PasswordManagerAccess.Common
             xChaCha20.ProcessBytes(ciphertext, 0, length, plaintext, 0);
 
             return plaintext;
+        }
+
+        // Feeds the data padded with zeroes to a multiple of the block size
+        internal static void UpdatePoly1305Padded(ref Poly1305 poly, Span<byte> data, Span<byte> block)
+        {
+            var blockLength = data.Length / Poly1305.BlockSize * Poly1305.BlockSize;
+            poly.Update(data.Slice(0, blockLength));
+
+            if (data.Length == blockLength)
+                return;
+
+            block.Fill(0);
+            data.Slice(blockLength).CopyTo(block);
+            poly.Update(block);
         }
 
         //
