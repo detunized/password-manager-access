@@ -1,5 +1,15 @@
 # Upgrade notes
 
+## To 38.1.0
+
+### Bitwarden
+
+`ClientInfoApi.ClientSecret` and `ClientInfoApi.Password` are `Secret<string>`, so they print as
+`***`. Assigning a string works as before, but the app can't read the value back. Rebuild the app
+against this version.
+
+A wrong master password and a session that can't be refreshed throw `BadCredentialsException`.
+
 ## To 37.0.0
 
 ### .NET 10

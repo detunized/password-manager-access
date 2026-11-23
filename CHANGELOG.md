@@ -1,5 +1,13 @@
 # Changelog
 
+## 38.1.0
+  - Bitwarden: the client secret and the password in ClientInfoApi are Secret<string> and print as
+    *** (see UPGRADE.md)
+  - Bitwarden: a wrong master password and a session that can't be refreshed throw
+    BadCredentialsException
+  - Bitwarden: the base URL and the KDF settings from the server are validated
+  - Bitwarden: a collection of an organization without a key no longer fails the vault download
+
 ## 38.0.0
   - No changes to the open source part of the library
 
