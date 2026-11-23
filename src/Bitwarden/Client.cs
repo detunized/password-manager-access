@@ -374,14 +374,22 @@ public static class Client
             case Model.KdfMethod.Pbkdf2Sha256:
                 if (info.Iterations <= 0)
                     throw new InternalErrorException($"Invalid iteration count: {info.Iterations}");
+                if (info.Iterations > MaxPbkdf2Iterations)
+                    throw new UnsupportedFeatureException($"PBKDF2 iteration count {info.Iterations} is above the maximum of {MaxPbkdf2Iterations}");
                 break;
             case Model.KdfMethod.Argon2id:
                 if (info.Iterations <= 0)
                     throw new InternalErrorException($"Invalid iteration count: {info.Iterations}");
-                if (info.Memory <= 0)
+                if (info.Memory is not > 0)
                     throw new InternalErrorException($"Invalid memory parameter: {info.Memory}");
-                if (info.Parallelism <= 0)
+                if (info.Parallelism is not > 0)
                     throw new InternalErrorException($"Invalid parallelism parameter: {info.Parallelism}");
+                if (info.Iterations > MaxArgon2Iterations)
+                    throw new UnsupportedFeatureException($"Argon2 iteration count {info.Iterations} is above the maximum of {MaxArgon2Iterations}");
+                if (info.Memory > MaxArgon2MemoryMiB)
+                    throw new UnsupportedFeatureException($"Argon2 memory {info.Memory} MiB is above the maximum of {MaxArgon2MemoryMiB} MiB");
+                if (info.Parallelism > MaxArgon2Parallelism)
+                    throw new UnsupportedFeatureException($"Argon2 parallelism {info.Parallelism} is above the maximum of {MaxArgon2Parallelism}");
                 break;
             default:
                 throw new UnsupportedFeatureException($"KDF method {info.Kdf} is not supported");
@@ -1003,6 +1011,13 @@ public static class Client
     private const string StateKey = "state";
     private const string AuthKey = "auth";
     private static readonly TimeSpan TokenRefreshThreshold = TimeSpan.FromMinutes(5);
+
+    // The maximums the official clients allow, so a server can't make the KDF run for hours or use up all the memory.
+    // See https://github.com/bitwarden/clients/blob/main/libs/legacy-crypto/src/models/kdf-config.ts
+    private const int MaxPbkdf2Iterations = 2_000_000;
+    private const int MaxArgon2Iterations = 10;
+    private const int MaxArgon2MemoryMiB = 1024;
+    private const int MaxArgon2Parallelism = 16;
 
     private static readonly string Platform = GetPlatform();
     private static readonly string UserAgent = $"Bitwarden_CLI/{CliVersion} ({Platform.ToUpper()})";

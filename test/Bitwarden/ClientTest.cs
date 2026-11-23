@@ -744,6 +744,28 @@ namespace PasswordManagerAccess.Test.Bitwarden
             result.AsT2.ShouldBe(NoItem.Deleted);
         }
 
+        [Theory]
+        [InlineData(KdfPbkdf2, 2_000_000, null, null)]
+        [InlineData(KdfArgon2, 10, 1024, 16)]
+        public void ValidateKdfInfo_accepts_valid_settings(int kdf, int iterations, int? memory, int? parallelism)
+        {
+            // Act & Assert
+            Should.NotThrow(() => Client.ValidateKdfInfo(MakeKdfInfo(kdf, iterations, memory, parallelism)));
+        }
+
+        [Theory]
+        [InlineData(KdfPbkdf2, 2_000_001, null, null)]
+        [InlineData(KdfArgon2, 11, 1024, 16)]
+        [InlineData(KdfArgon2, 10, null, 16)]
+        [InlineData(KdfArgon2, 10, 1025, 16)]
+        [InlineData(KdfArgon2, 10, 1024, null)]
+        [InlineData(KdfArgon2, 10, 1024, 17)]
+        public void ValidateKdfInfo_throws_on_invalid_settings(int kdf, int iterations, int? memory, int? parallelism)
+        {
+            // Act & Assert
+            Should.Throw<BaseException>(() => Client.ValidateKdfInfo(MakeKdfInfo(kdf, iterations, memory, parallelism)));
+        }
+
         [Fact]
         public void FindKey_returns_vault_key_without_organization()
         {
@@ -891,6 +913,15 @@ namespace PasswordManagerAccess.Test.Bitwarden
         // Helpers
         //
 
+        private static Model.KdfInfo MakeKdfInfo(int kdf, int iterations, int? memory, int? parallelism) =>
+            new()
+            {
+                Kdf = (Model.KdfMethod)kdf,
+                Iterations = iterations,
+                Memory = memory,
+                Parallelism = parallelism,
+            };
+
         private static CancellationToken DefaultCt => TestContext.Current.CancellationToken;
 
         private Session MakeSession(RestClient rest, Dictionary<string, string> folders = null, Dictionary<string, Collection> collections = null) =>
@@ -909,6 +940,9 @@ namespace PasswordManagerAccess.Test.Bitwarden
         private const string ClientId = "client-id";
         private const string ClientSecret = "client-secret";
         private const string DeviceId = "device-id";
+
+        private const int KdfPbkdf2 = (int)Model.KdfMethod.Pbkdf2Sha256;
+        private const int KdfArgon2 = (int)Model.KdfMethod.Argon2id;
         private static readonly byte[] DerivedKek = "SLBgfXoityZsz4ZWvpEPULPZMYGH6vSqh3PXTe5DmyM=".Decode64();
         private static readonly byte[] VaultKey =
             "7Zo+OWHAKzu+Ovxisz38Na4en13SnoKHPxFngLUgLiHzSZCWbq42Mohdr6wInwcsWbbezoVaS2vwZlSlB6G7Mg==".Decode64();
