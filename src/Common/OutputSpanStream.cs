@@ -47,7 +47,7 @@ namespace PasswordManagerAccess.Common
 
         public void WriteUInt64BigEndian(ulong value) => BinaryPrimitives.WriteUInt64BigEndian(_span.Slice(CheckAdvance(8), 8), value);
 
-        public void WriteBytes(byte[] bytes)
+        public void WriteBytes(ReadOnlySpan<byte> bytes)
         {
             var size = bytes.Length;
             var offset = CheckAdvance(size);
