@@ -315,7 +315,7 @@ namespace PasswordManagerAccess.Common
         public static Aes CreateAes()
         {
             if (OperatingSystem.IsBrowser())
-                return new BouncyCastleAes();
+                return new AesBouncyCastle();
 
             return Aes.Create();
         }

@@ -11,7 +11,7 @@ using Xunit;
 
 namespace PasswordManagerAccess.Test.Common;
 
-public class BouncyCastleAesTest
+public class AesBouncyCastleTest
 {
     [Fact]
     public void CreateDecryptor_decrypts_openssl_ciphertext()
@@ -183,7 +183,7 @@ public class BouncyCastleAesTest
     // Helpers
     //
 
-    private static BouncyCastleAes MakeAes(CipherMode mode, PaddingMode padding) =>
+    private static AesBouncyCastle MakeAes(CipherMode mode, PaddingMode padding) =>
         new()
         {
             Key = Key,

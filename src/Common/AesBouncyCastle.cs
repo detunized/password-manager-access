@@ -14,7 +14,7 @@ namespace PasswordManagerAccess.Common;
 
 // AES for the browser, where System.Security.Cryptography doesn't implement it. Only the CBC and ECB modes with
 // the PKCS7 or no padding are supported, which is everything the library uses. Use Crypto.CreateAes to get one.
-internal sealed class BouncyCastleAes : Aes
+internal sealed class AesBouncyCastle : Aes
 {
     public override ICryptoTransform CreateEncryptor(byte[] rgbKey, byte[]? rgbIV) => new Transform(MakeCipher(true, rgbKey, rgbIV), true, Padding);
 
