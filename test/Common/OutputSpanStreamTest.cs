@@ -2,6 +2,7 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using PasswordManagerAccess.Common;
+using Shouldly;
 using Xunit;
 
 namespace PasswordManagerAccess.Test.Common
@@ -92,6 +93,20 @@ namespace PasswordManagerAccess.Test.Common
             Assert.Equal(0xAD, s.Span[1]);
             Assert.Equal(0xBE, s.Span[2]);
             Assert.Equal(0xEF, s.Span[3]);
+        }
+
+        [Fact]
+        public void WriteUInt64BigEndian_writes_ulong_big_endian()
+        {
+            // Arrange
+            var s = Stream(8);
+
+            // Act
+            s.WriteUInt64BigEndian(0x0102030405060708);
+
+            // Assert
+            s.IsEof.ShouldBeTrue();
+            s.Span.ToArray().ShouldBe(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 });
         }
 
         [Theory]

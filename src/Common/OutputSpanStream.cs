@@ -2,6 +2,7 @@
 // Licensed under the terms of the MIT license. See LICENCE for details.
 
 using System;
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 
 namespace PasswordManagerAccess.Common
@@ -37,15 +38,14 @@ namespace PasswordManagerAccess.Common
             Unsafe.WriteUnaligned(ref _span[CheckAdvance(4)], value);
         }
 
-        public void WriteUInt32BigEndian(uint value)
-        {
-            WriteUInt32(((value & 0x000000FF) << 24) | ((value & 0x0000FF00) << 8) | ((value & 0x00FF0000) >> 8) | ((value & 0xFF000000) >> 24));
-        }
+        public void WriteUInt32BigEndian(uint value) => BinaryPrimitives.WriteUInt32BigEndian(_span.Slice(CheckAdvance(4), 4), value);
 
         public void WriteUInt64(ulong value)
         {
             Unsafe.WriteUnaligned(ref _span[CheckAdvance(8)], value);
         }
+
+        public void WriteUInt64BigEndian(ulong value) => BinaryPrimitives.WriteUInt64BigEndian(_span.Slice(CheckAdvance(8), 8), value);
 
         public void WriteBytes(byte[] bytes)
         {
