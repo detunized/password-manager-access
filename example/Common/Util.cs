@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using OtpNet;
 using PasswordManagerAccess.Common;
 
@@ -22,9 +23,11 @@ namespace PasswordManagerAccess.Example.Common
             return ReadConfig(filename);
         }
 
-        // Read YAML-like config. Example:
+        // Read YAML-like config. The values are taken as they are, except the ones in quotes, which lose the quotes
+        // like in YAML. Example:
         // username: dude
         // password: farout
+        // passphrase: "  far out  "
         // url: https://lebowski.com
         public static Dictionary<string, string> ReadConfig(string filename)
         {
@@ -43,7 +46,37 @@ namespace PasswordManagerAccess.Example.Common
                 .Where(line => line.Length > 0 && !line.StartsWith("#"))
                 .Select(line => line.Split(new[] { ':' }, 2))
                 .Where(parts => parts.Length == 2)
-                .ToDictionary(parts => parts[0].Trim(), parts => parts[1].Trim());
+                .ToDictionary(parts => parts[0].Trim(), parts => Unquote(parts[1].Trim()));
+        }
+
+        // Only the escapes of the quotes themselves are supported: \" and \\ in double quotes and '' in single quotes.
+        // Any other value, like "abc\", "a\n" or 'a'b', is taken as it is.
+        internal static string Unquote(string value)
+        {
+            if (value.Length < 2 || value[0] is not ('"' or '\'') || value[^1] != value[0])
+                return value;
+
+            var quote = value[0];
+            var escape = quote == '"' ? '\\' : '\'';
+            var inner = value[1..^1];
+            var result = new StringBuilder();
+            for (var i = 0; i < inner.Length; i++)
+            {
+                var c = inner[i];
+                if (c == escape && i + 1 < inner.Length && (inner[i + 1] == quote || inner[i + 1] == escape))
+                {
+                    result.Append(inner[++i]);
+                    continue;
+                }
+
+                // An unescaped quote or an unsupported escape
+                if (c == quote || c == escape)
+                    return value;
+
+                result.Append(c);
+            }
+
+            return result.ToString();
         }
 
         public static string FindFile(string basename, int levelsUp)
