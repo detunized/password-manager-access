@@ -25,7 +25,7 @@ public class CipherBlobTest : TestBase
     public void TryParse_returns_null_for_legacy_data(string json)
     {
         // Arrange
-        var data = JsonSerializer.Deserialize<JsonElement>(json);
+        var data = JsonSerializer.Deserialize<JsonElement>(json, JsonOptions.Default);
 
         // Act
         var blob = CipherBlob.TryParse(data);
@@ -48,7 +48,7 @@ public class CipherBlobTest : TestBase
     public void TryParse_returns_sealed_blob()
     {
         // Arrange
-        var data = JsonSerializer.SerializeToElement("""{"format_version": 1, "wrapped_cek": "2.cek", "envelope": "env"}""");
+        var data = JsonSerializer.SerializeToElement("""{"format_version": 1, "wrapped_cek": "2.cek", "envelope": "env"}""", JsonOptions.Default);
 
         // Act
         var blob = CipherBlob.TryParse(data);
@@ -71,7 +71,7 @@ public class CipherBlobTest : TestBase
     public void TryParse_throws_on_invalid_sealed_blob(string json)
     {
         // Arrange
-        var data = JsonSerializer.SerializeToElement(json);
+        var data = JsonSerializer.SerializeToElement(json, JsonOptions.Default);
 
         // Act
         var act = () => CipherBlob.TryParse(data);
@@ -395,8 +395,8 @@ public class CipherBlobTest : TestBase
 
     private Model.SealedCipherBlob LoadBlob(string name)
     {
-        var blobs = JsonSerializer.Deserialize<Dictionary<string, string>>(GetFixture("cipher-blobs"))!;
-        return CipherBlob.TryParse(JsonSerializer.SerializeToElement(blobs[name]))!;
+        var blobs = JsonSerializer.Deserialize<Dictionary<string, string>>(GetFixture("cipher-blobs"), JsonOptions.Default)!;
+        return CipherBlob.TryParse(JsonSerializer.SerializeToElement(blobs[name], JsonOptions.Default))!;
     }
 
     //
