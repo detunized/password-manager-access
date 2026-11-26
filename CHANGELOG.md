@@ -1,5 +1,13 @@
 # Changelog
 
+## 38.2.0
+  - Bitwarden: support the new account encryption (V2) that Bitwarden 2026.11.0 rolls out to new
+    accounts and later to the existing ones: COSE user keys, type 7 cipher strings (XAES-256-GCM,
+    XChaCha20-Poly1305 and AES-256-CBC-HMAC) and the sealed cipher blobs of the V2 items
+  - Bitwarden: the private key comes from the account keys when the server sends them
+  - Bitwarden: the client presents itself as CLI 2026.11.1, as the server refuses clients older than
+    2026.10.1 for the V2 accounts
+
 ## 38.1.0
   - Bitwarden: the client secret and the password in ClientInfoApi are Secret<string> and print as
     *** (see UPGRADE.md)
