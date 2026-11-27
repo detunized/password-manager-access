@@ -193,6 +193,57 @@ public partial class CryptoTest
         );
     }
 
+    [Theory]
+    [MemberData(nameof(AesGcmTestCases))]
+    public void EncryptAes256GcmBouncyCastle_encrypts_plaintext(AesGcmTestCase tc)
+    {
+        // Act
+        var ciphertext = Crypto.EncryptAes256GcmBouncyCastle(tc.Plaintext, tc.Nonce, tc.Key, tc.AssociatedData);
+
+        // Assert
+        ciphertext.ShouldBe(tc.CiphertextWithTag);
+    }
+
+    [Theory]
+    [MemberData(nameof(AesGcmTestCases))]
+    public void DecryptAes256GcmBouncyCastle_decrypts_test_vectors(AesGcmTestCase tc)
+    {
+        // Act
+        var plaintext = Crypto.DecryptAes256GcmBouncyCastle(tc.CiphertextWithTag, tc.Nonce, tc.Key, tc.AssociatedData);
+
+        // Assert
+        plaintext.ShouldBe(tc.Plaintext);
+    }
+
+    [Theory]
+    [MemberData(nameof(AesGcmTestCases))]
+    public void DecryptAes256GcmBouncyCastle_throws_on_corrupt_test_vectors(AesGcmTestCase tc)
+    {
+        foreach (var index in new[] { 0, -1 })
+        {
+            // Arrange
+            var corrupted = Corrupt(tc.CiphertextWithTag, index);
+
+            // Act/Assert
+            Exceptions.AssertThrowsCrypto(
+                () => Crypto.DecryptAes256GcmBouncyCastle(corrupted, tc.Nonce, tc.Key, tc.AssociatedData),
+                "Tag doesn't match, the data is corrupted or the key is incorrect"
+            );
+        }
+    }
+
+    [Fact]
+    public void EncryptAes256GcmBouncyCastle_round_trips()
+    {
+        // Act
+        var ciphertext = Crypto.EncryptAes256GcmBouncyCastle(AesGcmPlaintext, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData);
+        var plaintext = Crypto.DecryptAes256GcmBouncyCastle(ciphertext, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData);
+
+        // Assert
+        ciphertext.ShouldBe(AesGcmCiphertext);
+        plaintext.ShouldBe(AesGcmPlaintext);
+    }
+
     //
     // Helpers
     //

@@ -72,6 +72,18 @@ internal static partial class Crypto
         }
     }
 
+    internal static byte[] EncryptAes256GcmBouncyCastle(byte[] plaintext, byte[] nonce, byte[] key, byte[] associatedData)
+    {
+        var gcm = new GcmBlockCipher(new AesEngine());
+        gcm.Init(true, new AeadParameters(new KeyParameter(key), 128, nonce, associatedData));
+
+        var ciphertext = new byte[gcm.GetOutputSize(plaintext.Length)];
+        var length = gcm.ProcessBytes(plaintext, 0, plaintext.Length, ciphertext, 0);
+        gcm.DoFinal(ciphertext, length);
+
+        return ciphertext;
+    }
+
     internal static byte[] DecryptAes256GcmBouncyCastle(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
     {
         var gcm = new GcmBlockCipher(new AesEngine());

@@ -39,7 +39,7 @@ namespace PasswordManagerAccess.OnePassword
                 Scheme: EncryptionScheme,
                 Container: ContainerType,
                 Iv: iv,
-                Ciphertext: AesGcm.Encrypt(Key, plaintext, iv, adata)
+                Ciphertext: Crypto.EncryptAes256Gcm(plaintext, iv, Key, adata)
             );
         }
 
@@ -53,7 +53,18 @@ namespace PasswordManagerAccess.OnePassword
             if (e.Scheme != EncryptionScheme)
                 throw new InternalErrorException($"Invalid encryption scheme '{e.Scheme}', expected '{EncryptionScheme}'");
 
-            return AesGcm.Decrypt(Key, e.Ciphertext, e.Iv, adata);
+            // The IV is optional in the JSON, it's only absent for the other schemes
+            if (e.Iv == null)
+                throw new InternalErrorException("The IV is missing");
+
+            try
+            {
+                return Crypto.DecryptAes256Gcm(e.Ciphertext, e.Iv, Key, adata);
+            }
+            catch (CryptoException ex)
+            {
+                throw new InternalErrorException(ex.Message, ex);
+            }
         }
     }
 }

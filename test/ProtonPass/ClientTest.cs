@@ -79,6 +79,37 @@ public partial class ClientTest : TestBase
     }
 
     [Fact]
+    public void DecryptAesGcm_decrypts_nonce_prefixed_data()
+    {
+        // Arrange
+        var key = new byte[32];
+        var nonce = new byte[12];
+        var encrypted = nonce.Concat(Crypto.EncryptAes256Gcm("secret".ToBytes(), nonce, key, "itemkey".ToBytes())).ToArray();
+
+        // Act
+        var decrypted = Client.DecryptAesGcm(encrypted, key, "itemkey");
+
+        // Assert
+        decrypted.ShouldBe("secret".ToBytes());
+    }
+
+    [Fact]
+    public void DecryptAesGcm_throws_on_corrupted_data()
+    {
+        // Arrange
+        var key = new byte[32];
+        var nonce = new byte[12];
+        var encrypted = nonce.Concat(Crypto.EncryptAes256Gcm("secret".ToBytes(), nonce, key, "itemkey".ToBytes())).ToArray();
+        encrypted[12]++;
+
+        // Act
+        var act = () => Client.DecryptAesGcm(encrypted, key, "itemkey");
+
+        // Assert
+        act.ShouldThrow<InternalErrorException>().Message.ShouldContain("Tag doesn't match");
+    }
+
+    [Fact]
     public void UpdateCookies_only_updates_known_API_cookies_and_preserves_missing_values()
     {
         // Arrange

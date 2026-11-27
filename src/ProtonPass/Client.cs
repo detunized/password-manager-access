@@ -1054,16 +1054,24 @@ namespace PasswordManagerAccess.ProtonPass
             return latestShareKey;
         }
 
+        // The encrypted data is the 12 byte nonce followed by the ciphertext with the tag
+        internal static byte[] DecryptAesGcm(byte[] encrypted, byte[] key, string associatedData)
+        {
+            try
+            {
+                return Crypto.DecryptAes256Gcm(encrypted.Sub(12, encrypted.Length - 12), encrypted.Sub(0, 12), key, associatedData.ToBytes());
+            }
+            catch (CryptoException e)
+            {
+                throw new InternalErrorException(e.Message, e);
+            }
+        }
+
         internal static Protobuf.Vault DecryptVaultInfo(Model.Share vaultShare, byte[] vaultKey)
         {
             // The content is encoded with Protobuf and then encrypted with AES-GCM
             var encryptedShareInfo = vaultShare.Content.Decode64();
-            var shareInfoProto = OnePassword.AesGcm.Decrypt(
-                key: vaultKey,
-                ciphertext: encryptedShareInfo.Sub(12, encryptedShareInfo.Length - 12),
-                iv: encryptedShareInfo.Sub(0, 12),
-                adata: "vaultcontent".ToBytes()
-            );
+            var shareInfoProto = DecryptAesGcm(encryptedShareInfo, vaultKey, "vaultcontent");
 
             return Protobuf.Vault.Parser.ParseFrom(shareInfoProto);
         }
@@ -1104,20 +1112,10 @@ namespace PasswordManagerAccess.ProtonPass
                 return NoItem.Deleted;
 
             var encryptedKey = item.ItemKey.Decode64();
-            var key = OnePassword.AesGcm.Decrypt(
-                key: vaultKey,
-                ciphertext: encryptedKey.Sub(12, encryptedKey.Length - 12),
-                iv: encryptedKey.Sub(0, 12),
-                adata: "itemkey".ToBytes()
-            );
+            var key = DecryptAesGcm(encryptedKey, vaultKey, "itemkey");
 
             var encryptedContent = item.Content.Decode64();
-            var content = OnePassword.AesGcm.Decrypt(
-                key: key,
-                ciphertext: encryptedContent.Sub(12, encryptedContent.Length - 12),
-                iv: encryptedContent.Sub(0, 12),
-                adata: "itemcontent".ToBytes()
-            );
+            var content = DecryptAesGcm(encryptedContent, key, "itemcontent");
 
             var parsedItem = Item.Parser.ParseFrom(content);
 

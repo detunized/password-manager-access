@@ -363,6 +363,66 @@ namespace PasswordManagerAccess.Test.Common
         }
 
         [Theory]
+        [MemberData(nameof(AesGcmTestCases))]
+        public void EncryptAes256Gcm_encrypts_plaintext(AesGcmTestCase tc)
+        {
+            // Act
+            var ciphertext = Crypto.EncryptAes256Gcm(tc.Plaintext, tc.Nonce, tc.Key, tc.AssociatedData);
+
+            // Assert
+            ciphertext.ShouldBe(tc.CiphertextWithTag);
+        }
+
+        [Theory]
+        [MemberData(nameof(AesGcmTestCases))]
+        public void DecryptAes256Gcm_decrypts_test_vectors(AesGcmTestCase tc)
+        {
+            // Act
+            var plaintext = Crypto.DecryptAes256Gcm(tc.CiphertextWithTag, tc.Nonce, tc.Key, tc.AssociatedData);
+
+            // Assert
+            plaintext.ShouldBe(tc.Plaintext);
+        }
+
+        [Theory]
+        [MemberData(nameof(AesGcmTestCases))]
+        public void DecryptAes256Gcm_throws_on_corrupt_test_vectors(AesGcmTestCase tc)
+        {
+            foreach (var index in new[] { 0, -1 })
+            {
+                // Arrange
+                var corrupted = Corrupt(tc.CiphertextWithTag, index);
+
+                // Act/Assert
+                Exceptions.AssertThrowsCrypto(
+                    () => Crypto.DecryptAes256Gcm(corrupted, tc.Nonce, tc.Key, tc.AssociatedData),
+                    "Tag doesn't match, the data is corrupted or the key is incorrect"
+                );
+            }
+        }
+
+        [Fact]
+        public void EncryptAes256Gcm_round_trips()
+        {
+            // Act
+            var ciphertext = Crypto.EncryptAes256Gcm(AesGcmPlaintext, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData);
+            var plaintext = Crypto.DecryptAes256Gcm(ciphertext, AesGcmNonce, XAesLongKey, XAesC2spAssociatedData);
+
+            // Assert
+            ciphertext.ShouldBe(AesGcmCiphertext);
+            plaintext.ShouldBe(AesGcmPlaintext);
+        }
+
+        [Theory]
+        [InlineData(31, 12, "Key must be 32 bytes long, got 31")]
+        [InlineData(32, 24, "Nonce must be 12 bytes long, got 24")]
+        public void EncryptAes256Gcm_throws_on_invalid_input_size(int keySize, int nonceSize, string message)
+        {
+            // Act/Assert
+            Exceptions.AssertThrowsInternalError(() => Crypto.EncryptAes256Gcm(new byte[16], new byte[nonceSize], new byte[keySize], []), message);
+        }
+
+        [Theory]
         [InlineData(31, 12, 16, "Key must be 32 bytes long, got 31")]
         [InlineData(32, 24, 16, "Nonce must be 12 bytes long, got 24")]
         [InlineData(32, 12, 15, "Ciphertext must be at least 16 bytes long, got 15")]
@@ -800,6 +860,91 @@ namespace PasswordManagerAccess.Test.Common
         //
         // AES-GCM
         //
+
+        // The test vectors are from
+        // http://www.ieee802.org/1/files/public/docs2011/bn-randall-test-vectors-0511-v1.pdf
+        public record AesGcmTestCase(
+            string KeyHex,
+            string PlaintextHex,
+            string NonceHex,
+            string AssociatedDataHex,
+            string CiphertextHex,
+            string TagHex
+        )
+        {
+            public byte[] Key => KeyHex.DecodeHex();
+            public byte[] Plaintext => PlaintextHex.DecodeHex();
+            public byte[] Nonce => NonceHex.DecodeHex();
+            public byte[] AssociatedData => AssociatedDataHex.DecodeHex();
+            public byte[] CiphertextWithTag => (CiphertextHex + TagHex).DecodeHex();
+        }
+
+        public static readonly IEnumerable<object[]> AesGcmTestCases = TestBase.ToMemberData(
+            new AesGcmTestCase(
+                "e3c08a8f06c6e3ad95a70557b23f75483ce33021a9c72b7025666204c69c0b72",
+                "",
+                "12153524c0895e81b2c28465",
+                "d609b1f056637a0d46df998d88e5222ab2c2846512153524c0895e8108000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30313233340001",
+                "",
+                "2f0bc5af409e06d609ea8b7d0fa5ea50"
+            ),
+            new AesGcmTestCase(
+                "e3c08a8f06c6e3ad95a70557b23f75483ce33021a9c72b7025666204c69c0b72",
+                "08000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a0002",
+                "12153524c0895e81b2c28465",
+                "d609b1f056637a0d46df998d88e52e00b2c2846512153524c0895e81",
+                "e2006eb42f5277022d9b19925bc419d7a592666c925fe2ef718eb4e308efeaa7c5273b394118860a5be2a97f56ab7836",
+                "5ca597cdbb3edb8d1a1151ea0af7b436"
+            ),
+            new AesGcmTestCase(
+                "691d3ee909d7f54167fd1ca0b5d769081f2bde1aee655fdbab80bd5295ae6be7",
+                "",
+                "f0761e8dcd3d000176d457ed",
+                "e20106d7cd0df0761e8dcd3d88e5400076d457ed08000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a0003",
+                "",
+                "35217c774bbc31b63166bcf9d4abed07"
+            ),
+            new AesGcmTestCase(
+                "691d3ee909d7f54167fd1ca0b5d769081f2bde1aee655fdbab80bd5295ae6be7",
+                "08000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f30313233340004",
+                "f0761e8dcd3d000176d457ed",
+                "e20106d7cd0df0761e8dcd3d88e54c2a76d457ed",
+                "c1623f55730c93533097addad25664966125352b43adacbd61c5ef3ac90b5bee929ce4630ea79f6ce519",
+                "12af39c2d1fdc2051f8b7b3c9d397ef2"
+            ),
+            new AesGcmTestCase(
+                "83c093b58de7ffe1c0da926ac43fb3609ac1c80fee1b624497ef942e2f79a823",
+                "",
+                "7cfde9f9e33724c68932d612",
+                "84c5d513d2aaf6e5bbd2727788e523008932d6127cfde9f9e33724c608000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f0005",
+                "",
+                "6ee160e8faeca4b36c86b234920ca975"
+            ),
+            new AesGcmTestCase(
+                "83c093b58de7ffe1c0da926ac43fb3609ac1c80fee1b624497ef942e2f79a823",
+                "08000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b0006",
+                "7cfde9f9e33724c68932d612",
+                "84c5d513d2aaf6e5bbd2727788e52f008932d6127cfde9f9e33724c6",
+                "110222ff8050cbece66a813ad09a73ed7a9a089c106b959389168ed6e8698ea902eb1277dbec2e68e473155a15a7daeed4",
+                "a10f4e05139c23df00b3aadc71f0596a"
+            ),
+            new AesGcmTestCase(
+                "4c973dbc7364621674f8b5b89e5c15511fced9216490fb1c1a2caa0ffe0407e5",
+                "",
+                "7ae8e2ca4ec500012e58495c",
+                "68f2e77696ce7ae8e2ca4ec588e541002e58495c08000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d0007",
+                "",
+                "00bda1b7e87608bcbf470f12157f4c07"
+            ),
+            new AesGcmTestCase(
+                "4c973dbc7364621674f8b5b89e5c15511fced9216490fb1c1a2caa0ffe0407e5",
+                "08000f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748490008",
+                "7ae8e2ca4ec500012e58495c",
+                "68f2e77696ce7ae8e2ca4ec588e54d002e58495c",
+                "ba8ae31bc506486d6873e4fce460e7dc57591ff00611f31c3834fe1c04ad80b66803afcf5b27e6333fa67c99da47c2f0ced68d531bd741a943cff7a6713bd0",
+                "2611cd7daa01d61c5c886dc1a8170107"
+            )
+        );
 
         // The ciphertext is generated with Go's crypto/cipher (AES-256-GCM) with XAesLongKey and XAesC2spAssociatedData.
         // The nonce is the first half of XAesNonce and the plaintext is longer than one block.

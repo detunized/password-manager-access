@@ -381,19 +381,41 @@ namespace PasswordManagerAccess.Common
         // AES-GCM
         //
 
+        // Returns the ciphertext with the 16 byte tag appended
+        public static byte[] EncryptAes256Gcm(byte[] plaintext, byte[] nonce, byte[] key, byte[] associatedData)
+        {
+            ValidateAes256GcmInput(nonce, key);
+
+            // AesGcm from System.Security.Cryptography is not supported in the browser and on some other platforms
+            if (OperatingSystem.IsBrowser() || !AesGcm.IsSupported)
+                return EncryptAes256GcmBouncyCastle(plaintext, nonce, key, associatedData);
+
+            var ciphertext = new byte[plaintext.Length + 16];
+            var length = plaintext.Length;
+
+            try
+            {
+                using var aes = new AesGcm(key, 16);
+                aes.Encrypt(nonce, plaintext, ciphertext.AsSpan(0, length), ciphertext.AsSpan(length), associatedData);
+            }
+            catch (CryptographicException e)
+            {
+                throw new InternalErrorException("AES-GCM encryption failed", e);
+            }
+
+            return ciphertext;
+        }
+
+        // Expects the ciphertext with the 16 byte tag appended
         public static byte[] DecryptAes256Gcm(byte[] ciphertext, byte[] nonce, byte[] key, byte[] associatedData)
         {
-            if (key.Length != 32)
-                throw new InternalErrorException($"Key must be 32 bytes long, got {key.Length}");
-
-            if (nonce.Length != 12)
-                throw new InternalErrorException($"Nonce must be 12 bytes long, got {nonce.Length}");
+            ValidateAes256GcmInput(nonce, key);
 
             if (ciphertext.Length < 16)
                 throw new InternalErrorException($"Ciphertext must be at least 16 bytes long, got {ciphertext.Length}");
 
-            // AesGcm from System.Security.Cryptography is not supported in the browser
-            if (OperatingSystem.IsBrowser())
+            // AesGcm from System.Security.Cryptography is not supported in the browser and on some other platforms
+            if (OperatingSystem.IsBrowser() || !AesGcm.IsSupported)
                 return DecryptAes256GcmBouncyCastle(ciphertext, nonce, key, associatedData);
 
             var length = ciphertext.Length - 16;
@@ -408,8 +430,21 @@ namespace PasswordManagerAccess.Common
             {
                 throw new CryptoException(TagMismatchMessage, e);
             }
+            catch (CryptographicException e)
+            {
+                throw new CryptoException("AES-GCM decryption failed", e);
+            }
 
             return plaintext;
+        }
+
+        internal static void ValidateAes256GcmInput(byte[] nonce, byte[] key)
+        {
+            if (key.Length != 32)
+                throw new InternalErrorException($"Key must be 32 bytes long, got {key.Length}");
+
+            if (nonce.Length != 12)
+                throw new InternalErrorException($"Nonce must be 12 bytes long, got {nonce.Length}");
         }
 
         //
