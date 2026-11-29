@@ -266,19 +266,22 @@ internal static class Model
         public string? Url { get; init; }
     }
 
-    public record Error
+    // Every response is probed for these. They are all optional and kept as JsonElement, so a field of an
+    // unexpected type doesn't fail the whole probe and hide the other fields. A missing field is Undefined, which
+    // is different from an explicit null.
+    public record ServerError
     {
+        // Optional, as it's only present in an error response
         [JsonPropertyName("errorCode")]
-        public required int Code { get; init; }
+        public JsonElement Code { get; init; }
 
+        // Optional, as it's only present in an error response
         [JsonPropertyName("errorMessage")]
-        public required string Message { get; init; }
-    }
+        public JsonElement Message { get; init; }
 
-    public record FailureReason
-    {
+        // Optional, as it's only present in a failure response
         [JsonPropertyName("reason")]
-        public required string Reason { get; init; }
+        public JsonElement Reason { get; init; }
     }
 
     public record Mfa

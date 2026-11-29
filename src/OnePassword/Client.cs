@@ -1183,36 +1183,57 @@ namespace PasswordManagerAccess.OnePassword
         // Returns null when no error is found
         internal static BaseException ParseServerError(string response)
         {
+            Model.ServerError error;
             try
             {
-                var error = JsonSerializer.Deserialize<Model.Error>(response, JsonOptions.Default);
-                switch (error.Code)
-                {
-                    case 102:
-                        return new BadCredentialsException("Username, password or account key is incorrect");
-                    case 117:
-                        return new NotFoundException($"The requested item not found: '{error.Message}'");
-                    default:
-                        return new InternalErrorException($"The server responded with the error code {error.Code} and the message '{error.Message}'");
-                }
+                error = JsonSerializer.Deserialize<Model.ServerError>(response, JsonOptions.Default);
             }
             catch (JsonException)
             {
-                // Ignore, it wasn't a server error
+                // Not a JSON object, so it's not a server error
+                return null;
             }
 
-            try
+            if (error == null)
+                return null;
+
+            // An error has an integer code and a message that is a string or null
+            if (error.Code.ValueKind == JsonValueKind.Number && error.Code.TryGetInt32(out var code) && TryGetString(error.Message, out var message))
             {
-                var reason = JsonSerializer.Deserialize<Model.FailureReason>(response, JsonOptions.Default).Reason;
-                if (!reason.IsNullOrEmpty())
-                    return new InternalErrorException($"The server responded with the failure reason: '{reason}'");
+                return code switch
+                {
+                    102 => new BadCredentialsException("Username, password or account key is incorrect"),
+                    117 => new NotFoundException($"The requested item not found: '{message}'"),
+                    _ => new InternalErrorException($"The server responded with the error code {code} and the message '{message}'"),
+                };
             }
-            catch (JsonException)
-            {
-                // Ignore, it wasn't a server error
-            }
+
+            if (TryGetString(error.Reason, out var reason) && !reason.IsNullOrEmpty())
+                return new InternalErrorException($"The server responded with the failure reason: '{reason}'");
 
             return null;
+        }
+
+        // Accepts a string or null, like a string property of a model would
+        internal static bool TryGetString(JsonElement element, out string value)
+        {
+            value = null;
+            if (element.ValueKind == JsonValueKind.Null)
+                return true;
+
+            if (element.ValueKind != JsonValueKind.String)
+                return false;
+
+            try
+            {
+                value = element.GetString();
+                return true;
+            }
+            catch (InvalidOperationException)
+            {
+                // Invalid UTF-16, like an unpaired surrogate
+                return false;
+            }
         }
 
         //
