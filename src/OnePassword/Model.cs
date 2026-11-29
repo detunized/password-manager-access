@@ -10,6 +10,7 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using PasswordManagerAccess.Common;
 
 namespace PasswordManagerAccess.OnePassword;
 
@@ -80,10 +81,63 @@ internal static class Model
 
         // Optional, as not all encryption schemes use an IV
         [JsonPropertyName("iv")]
-        public string? Iv { get; init; }
+        public Base64Value? Iv { get; init; }
 
         [JsonPropertyName("data")]
-        public required string Ciphertext { get; init; }
+        public required Base64Value Ciphertext { get; init; }
+    }
+
+    // A Base64 string from the JSON. The common URL-safe form is decoded right from the UTF-8 input, which saves
+    // creating a string for every ciphertext. Anything else is kept as text and decoded on use like any other string,
+    // so a bad value still only fails when it's used.
+    [JsonConverter(typeof(Base64ValueConverter))]
+    public readonly struct Base64Value
+    {
+        private readonly byte[]? _bytes;
+        private readonly string? _text;
+
+        private Base64Value(byte[]? bytes, string? text)
+        {
+            _bytes = bytes;
+            _text = text;
+        }
+
+        public static Base64Value FromBytes(byte[] bytes) => new(bytes, null);
+
+        public static Base64Value FromText(string? text) => new(null, text);
+
+        // The bytes decoded while parsing are shared between calls, so they must not be modified
+        public byte[] Decode() => _bytes ?? _text!.Decode64Loose();
+
+        public override string? ToString() => _bytes != null ? _bytes.ToUrlSafeBase64NoPadding() : _text;
+    }
+
+    internal class Base64ValueConverter : JsonConverter<Base64Value>
+    {
+        public override Base64Value Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            if (
+                reader.TokenType == JsonTokenType.String
+                && !reader.ValueIsEscaped
+                && !reader.HasValueSequence
+                && Common.Extensions.TryDecode64UrlSafeFast(reader.ValueSpan, out var bytes)
+            )
+                return Base64Value.FromBytes(bytes);
+
+            // Same as a string property: a string or null, anything else is an error
+            if (reader.TokenType is JsonTokenType.String or JsonTokenType.Null)
+                return Base64Value.FromText(reader.GetString());
+
+            throw new JsonException($"Expected a string, got {reader.TokenType}");
+        }
+
+        public override void Write(Utf8JsonWriter writer, Base64Value value, JsonSerializerOptions options)
+        {
+            if (value.ToString() is { } text)
+                writer.WriteStringValue(text);
+            else
+                writer.WriteNullValue();
+        }
     }
 
     public record AccountInfo

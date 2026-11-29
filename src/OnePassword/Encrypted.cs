@@ -14,8 +14,8 @@ namespace PasswordManagerAccess.OnePassword
                 KeyId: json.KeyId,
                 Scheme: json.Scheme,
                 Container: json.Container,
-                Iv: json.Iv?.Decode64Loose(), // This is optional
-                Ciphertext: json.Ciphertext.Decode64Loose()
+                Iv: json.Iv?.Decode(), // This is optional
+                Ciphertext: json.Ciphertext.Decode()
             );
         }
 
@@ -38,8 +38,8 @@ namespace PasswordManagerAccess.OnePassword
                 KeyId = KeyId,
                 Scheme = Scheme,
                 Container = Container,
-                Iv = Iv.ToUrlSafeBase64NoPadding(),
-                Ciphertext = Ciphertext.ToUrlSafeBase64NoPadding(),
+                Iv = Iv == null ? null : Model.Base64Value.FromBytes(Iv),
+                Ciphertext = Model.Base64Value.FromBytes(Ciphertext),
             };
         }
     }

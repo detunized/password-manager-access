@@ -248,6 +248,29 @@ namespace PasswordManagerAccess.Test.Common
         }
 
         [Theory]
+        [InlineData(new byte[] { 0xFB, 0xEF, 0xFF }, "+-_/")]
+        [InlineData(new byte[] { 0xFB, 0xEF, 0xFF, 0xFB }, "+-_/+w==")]
+        [InlineData(new byte[] { 0x61, 0x62, 0x63 }, "YW Jj")] // Whitespace skips the fast path
+        [InlineData(new byte[] { 0x61 }, "YQ== ")]
+        [InlineData(new byte[] { 0x61 }, "YR")] // Unused bits are ignored
+        public void String_Decode64Loose_decodes_mixed_base64(byte[] expected, string base64)
+        {
+            Assert.Equal(expected, base64.Decode64Loose());
+        }
+
+        [Theory]
+        [InlineData("Y")]
+        [InlineData("YWJjZ")]
+        [InlineData("YW*j")]
+        [InlineData("YW=j")]
+        [InlineData("YQ ")]
+        [InlineData("YQ%%")] // Base64Url takes % for padding
+        public void String_Decode64Loose_throws_on_invalid_base64(string base64)
+        {
+            Assert.Throws<FormatException>(() => base64.Decode64Loose());
+        }
+
+        [Theory]
         [InlineData(0, "")]
         [InlineData(0, "0")]
         [InlineData(255, "0FF")]

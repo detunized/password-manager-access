@@ -187,9 +187,26 @@ namespace PasswordManagerAccess.Test.OnePassword
             await AssertLogicError(() => storage.StoreString("", "", CancellationToken.None));
         }
 
+        [Fact]
+        public void Decrypt_replaces_invalid_utf8_like_text()
+        {
+            // Arrange
+            var key = new AesKey("key", new byte[32]);
+            var encrypted = key.Encrypt(InvalidUtf8Json("{\"title\":\"a", "\"}"));
+
+            // Act
+            var overview = Util.Decrypt<Model.VaultItemOverview>(encrypted, key);
+
+            // Assert
+            overview.Title.ShouldBe("a\uFFFD");
+        }
+
         //
         // Helper
         //
+
+        // The JSON with a lone 0xFF byte between the two parts, which is never valid in UTF-8
+        internal static byte[] InvalidUtf8Json(string before, string after) => [.. before.ToBytes(), 0xFF, .. after.ToBytes()];
 
         private static async Task AssertLogicError(Func<Task> f)
         {

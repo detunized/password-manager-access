@@ -6,6 +6,7 @@
 using System;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Unicode;
 using System.Threading;
 using System.Threading.Tasks;
 using OneOf;
@@ -118,11 +119,14 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static T Decrypt<T>(Encrypted encrypted, IDecryptor decryptor)
         {
-            var plaintext = decryptor.Decrypt(encrypted).ToUtf8();
+            var plaintext = decryptor.Decrypt(encrypted);
             try
             {
-                return JsonSerializer.Deserialize<T>(plaintext, JsonOptions.Default)
-                    ?? throw new InternalErrorException("Failed to parse JSON: got null");
+                // Invalid UTF-8 is parsed as text, so it gets replaced with U+FFFD like before instead of failing
+                var parsed = Utf8.IsValid(plaintext)
+                    ? JsonSerializer.Deserialize<T>(plaintext, JsonOptions.Default)
+                    : JsonSerializer.Deserialize<T>(plaintext.ToUtf8(), JsonOptions.Default);
+                return parsed ?? throw new InternalErrorException("Failed to parse JSON: got null");
             }
             catch (JsonException e)
             {

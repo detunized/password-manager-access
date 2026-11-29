@@ -7,6 +7,7 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Text.Unicode;
 using System.Threading;
 using System.Threading.Tasks;
 using OneOf;
@@ -1183,17 +1184,33 @@ namespace PasswordManagerAccess.OnePassword
         // Returns null when no error is found
         internal static BaseException ParseServerError(string response)
         {
-            Model.ServerError error;
             try
             {
-                error = JsonSerializer.Deserialize<Model.ServerError>(response, JsonOptions.Default);
+                return ToServerError(JsonSerializer.Deserialize<Model.ServerError>(response, JsonOptions.Default));
             }
             catch (JsonException)
             {
                 // Not a JSON object, so it's not a server error
                 return null;
             }
+        }
 
+        // Returns null when no error is found
+        internal static BaseException ParseServerError(ReadOnlySpan<byte> utf8Response)
+        {
+            try
+            {
+                return ToServerError(JsonSerializer.Deserialize<Model.ServerError>(utf8Response, JsonOptions.Default));
+            }
+            catch (JsonException)
+            {
+                // Not a JSON object, so it's not a server error
+                return null;
+            }
+        }
+
+        internal static BaseException ToServerError(Model.ServerError error)
+        {
             if (error == null)
                 return null;
 
@@ -1282,11 +1299,30 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static T DecryptResponse<T>(Model.Encrypted encrypted, IDecryptor decryptor)
         {
-            var plaintext = decryptor.Decrypt(Encrypted.Parse(encrypted)).ToUtf8();
+            var plaintext = decryptor.Decrypt(Encrypted.Parse(encrypted));
+
+            // Invalid UTF-8 is parsed as text, so it gets replaced with U+FFFD like before instead of failing
+            if (!Utf8.IsValid(plaintext))
+                return DecryptResponse<T>(plaintext.ToUtf8());
 
             // First check for server errors. It's possible to deserialize the returned error object
             // into one of the target types by mistake when the type has no mandatory fields.
             // `Model.Mfa` would be one of those.
+            if (ParseServerError(plaintext) is { } serverError)
+                throw serverError;
+
+            try
+            {
+                return JsonSerializer.Deserialize<T>(plaintext, JsonOptions.Default);
+            }
+            catch (JsonException e)
+            {
+                throw new InternalErrorException("Failed to parse JSON in response from the server", e);
+            }
+        }
+
+        internal static T DecryptResponse<T>(string plaintext)
+        {
             if (ParseServerError(plaintext) is { } serverError)
                 throw serverError;
 

@@ -4,6 +4,7 @@
 #nullable enable
 
 using System;
+using System.Text;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.OnePassword;
 using Shouldly;
@@ -32,10 +33,24 @@ public partial class ClientTest
     {
         // Act
         var error = Client.ParseServerError(response);
+        var errorFromUtf8 = Client.ParseServerError(Encoding.UTF8.GetBytes(response));
 
         // Assert
         error.ShouldBeOfType(type);
         error.Message.ShouldContain(message);
+        errorFromUtf8.ShouldBeOfType(type);
+        errorFromUtf8.Message.ShouldBe(error.Message);
+    }
+
+    [Fact]
+    public void DecryptResponse_throws_server_error_with_invalid_utf8_message()
+    {
+        // Arrange
+        var key = new AesKey("key", new byte[32]);
+        var encrypted = key.Encrypt(UtilTest.InvalidUtf8Json("{\"errorCode\":102,\"errorMessage\":\"", "\"}"));
+
+        // Act/Assert
+        Should.Throw<BadCredentialsException>(() => Client.DecryptResponse<Model.Mfa>(encrypted.ToModel(), key));
     }
 
     [Theory]
@@ -54,8 +69,10 @@ public partial class ClientTest
     {
         // Act
         var error = Client.ParseServerError(response);
+        var errorFromUtf8 = Client.ParseServerError(Encoding.UTF8.GetBytes(response));
 
         // Assert
         error.ShouldBeNull();
+        errorFromUtf8.ShouldBeNull();
     }
 }

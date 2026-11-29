@@ -203,6 +203,9 @@ namespace PasswordManagerAccess.Common
         // Handles URL-safe, regular and mixed Base64 with or without padding
         public static byte[] Decode64Loose(this string s)
         {
+            if (TryDecode64UrlSafeFast(s, out var decoded))
+                return decoded;
+
             // Remove any padding
             var withoutPadding = s.TrimEnd('=');
 
@@ -221,6 +224,52 @@ namespace PasswordManagerAccess.Common
             // Should be safe to call strict functions now
             return withPadding.Decode64UrlSafe();
         }
+
+        // The common case of URL-safe Base64 without whitespace, with or without padding, decoded in one pass without
+        // temporary strings. Anything else, like regular Base64, is left to the slower path, so it's decoded or rejected
+        // like before.
+        internal static bool TryDecode64UrlSafeFast(string s, out byte[] decoded)
+        {
+            decoded = null;
+            if (s == null)
+                return false;
+
+            var chars = s.AsSpan().TrimEnd('=');
+            var tail = chars.Length % 4;
+            if (tail == 1 || chars.ContainsAny(NotUrlSafeBase64))
+                return false;
+
+            var buffer = new byte[chars.Length / 4 * 3 + (tail == 0 ? 0 : tail - 1)];
+            // Not TryDecodeFromChars, as it throws on invalid input
+            var status = Base64Url.DecodeFromChars(chars, buffer, out var consumed, out var written);
+            if (status != OperationStatus.Done || consumed != chars.Length || written != buffer.Length)
+                return false;
+
+            decoded = buffer;
+            return true;
+        }
+
+        // The same as above for Base64 text in UTF-8, like a JSON string value
+        internal static bool TryDecode64UrlSafeFast(ReadOnlySpan<byte> utf8, out byte[] decoded)
+        {
+            decoded = null;
+            var chars = utf8.TrimEnd((byte)'=');
+            var tail = chars.Length % 4;
+            if (tail == 1 || chars.ContainsAny(NotUrlSafeBase64Utf8))
+                return false;
+
+            var buffer = new byte[chars.Length / 4 * 3 + (tail == 0 ? 0 : tail - 1)];
+            var status = Base64Url.DecodeFromUtf8(chars, buffer, out var consumed, out var written);
+            if (status != OperationStatus.Done || consumed != chars.Length || written != buffer.Length)
+                return false;
+
+            decoded = buffer;
+            return true;
+        }
+
+        private static readonly SearchValues<byte> NotUrlSafeBase64Utf8 = SearchValues.Create(" \t\r\n+/"u8);
+
+        private static readonly SearchValues<char> NotUrlSafeBase64 = SearchValues.Create(" \t\r\n+/");
 
         public static BigInteger ToBigInt(this string s)
         {
