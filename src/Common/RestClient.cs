@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Runtime.Versioning;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -374,6 +375,54 @@ namespace PasswordManagerAccess.Common
                 return new HttpClient();
             }
 
+            return new HttpClient(MakeDefaultHandler(settings), true);
+        }
+
+        // The default HTTP/2 stream window is 64 KB and grows slowly, so on a distant server a larger response waits round
+        // trips for window updates. A real 1Password vault download took twice as long with it.
+        internal const int Http2StreamWindowSize = 4 * 1024 * 1024;
+
+        [UnsupportedOSPlatform("browser")]
+        internal static HttpMessageHandler MakeDefaultHandler(CommonSettings settings)
+        {
+            // On the other platforms HttpClientHandler may route to the native handlers, so they keep it
+            if (!IsDesktop())
+                return MakeMobileHandler(settings);
+
+            var handler = new SocketsHttpHandler
+            {
+                UseCookies = false,
+                AllowAutoRedirect = false,
+                AutomaticDecompression = DecompressionMethods.All,
+            };
+
+            // The app could cap the window below ours with the runtime settings, then it keeps the default
+            try
+            {
+                handler.InitialHttp2StreamWindowSize = Http2StreamWindowSize;
+            }
+            catch (ArgumentOutOfRangeException) { }
+
+            // Mobile has no debug proxy: on the iOS Simulator use the macOS proxy in Charles, on Android add a proxy to
+            // the Wi-Fi settings and install the certificate from Charles
+#if MITM_PROXY
+            // Charles Proxy
+            handler.Proxy = new WebProxy("http://127.0.0.1:8888");
+
+            // mitmproxy
+            //handler.Proxy = new WebProxy("http://127.0.0.1:8080");
+            //handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+#endif
+
+            return handler;
+        }
+
+        internal static bool IsDesktop() =>
+            OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() || OperatingSystem.IsFreeBSD();
+
+        [UnsupportedOSPlatform("browser")]
+        private static HttpClientHandler MakeMobileHandler(CommonSettings settings)
+        {
             var handler = new HttpClientHandler
             {
                 UseCookies = false,
@@ -386,25 +435,9 @@ namespace PasswordManagerAccess.Common
             // from the response headers.
             // TODO: This potentially has some negative side effects that we need to investigate!
             if (OperatingSystem.IsIOS())
-            {
                 handler.UseCookies = true;
-            }
-            else if (!OperatingSystem.IsAndroid())
-            {
-                // Mobile .NET 8 doesn't support proxies yet
-                // To use on the iOS Simulator just use the macOS proxy in Charles
-                // To use on Android add a proxy to the Wi-Fi settings and install the certificate from Charles
-#if MITM_PROXY
-                // Charles Proxy
-                handler.Proxy = new WebProxy("http://127.0.0.1:8888");
 
-                // mitmproxy
-                //handler.Proxy = new WebProxy("http://127.0.0.1:8080");
-                //handler.ServerCertificateCustomValidationCallback = (_, _, _, _) => true;
-#endif
-            }
-
-            return new HttpClient(handler, true);
+            return handler;
         }
 
         private static HttpClient MakeHttpClient(SendAsyncType sendAsync)

@@ -21,6 +21,22 @@ namespace PasswordManagerAccess.Test.Common;
 public class RestTransportTest
 {
 
+    [NotInBrowserFact("SocketsHttpHandler is not supported in the browser")]
+    public void MakeDefaultHandler_uses_large_HTTP2_stream_window()
+    {
+        // Arrange
+
+        // Act
+        using var handler = RestTransport.MakeDefaultHandler(new CommonSettings());
+
+        // Assert
+        var sockets = handler.ShouldBeOfType<SocketsHttpHandler>();
+        sockets.InitialHttp2StreamWindowSize.ShouldBe(4 * 1024 * 1024);
+        sockets.UseCookies.ShouldBeFalse();
+        sockets.AllowAutoRedirect.ShouldBeFalse();
+        sockets.AutomaticDecompression.ShouldBe(DecompressionMethods.All);
+    }
+
     [Fact]
     public async Task Async_requests_return_before_HTTP_send_completes()
     {
