@@ -4,7 +4,7 @@
 #nullable enable
 
 using System;
-using System.Text;
+using System.Net;
 using PasswordManagerAccess.Common;
 using PasswordManagerAccess.OnePassword;
 using Shouldly;
@@ -32,14 +32,30 @@ public partial class ClientTest
     public void ParseServerError_returns_error(string response, Type type, string message)
     {
         // Act
-        var error = Client.ParseServerError(response);
-        var errorFromUtf8 = Client.ParseServerError(Encoding.UTF8.GetBytes(response));
+        var error = Client.ParseServerError(response.ToBytes());
 
         // Assert
         error.ShouldBeOfType(type);
         error.Message.ShouldContain(message);
-        errorFromUtf8.ShouldBeOfType(type);
-        errorFromUtf8.Message.ShouldBe(error.Message);
+    }
+
+    [Theory]
+    [InlineData("""{"errorCode":102,"errorMessage":"Authentication required"}""", typeof(BadCredentialsException), "incorrect")]
+    [InlineData("""{"reason":"deprecated"}""", typeof(InternalErrorException), "failure reason: 'deprecated'")]
+    [InlineData("""{"reason":"Accès refusé"}""", typeof(InternalErrorException), "failure reason: 'Accès refusé'")]
+    [InlineData("not json", typeof(InternalErrorException), "HTTP status: BadRequest")]
+    [InlineData(null, typeof(InternalErrorException), "HTTP status: BadRequest")]
+    public void MakeError_parses_error_response(string? content, Type type, string message)
+    {
+        // Arrange
+        var response = new RestResponse<string> { StatusCode = HttpStatusCode.BadRequest, Content = content! };
+
+        // Act
+        var error = Client.MakeError(response);
+
+        // Assert
+        error.ShouldBeOfType(type);
+        error.Message.ShouldContain(message);
     }
 
     [Fact]
@@ -51,6 +67,20 @@ public partial class ClientTest
 
         // Act/Assert
         Should.Throw<BadCredentialsException>(() => Client.DecryptResponse<Model.Mfa>(encrypted.ToModel(), key));
+    }
+
+    [Fact]
+    public void DecryptResponse_replaces_invalid_utf8_in_response()
+    {
+        // Arrange
+        var key = new AesKey("key", new byte[32]);
+        var encrypted = key.Encrypt(UtilTest.InvalidUtf8Json("{\"title\":\"a", "b\"}"));
+
+        // Act
+        var overview = Client.DecryptResponse<Model.VaultItemOverview>(encrypted.ToModel(), key);
+
+        // Assert
+        overview.Title.ShouldBe("a\uFFFDb");
     }
 
     [Theory]
@@ -68,11 +98,9 @@ public partial class ClientTest
     public void ParseServerError_returns_null_when_there_is_no_error(string response)
     {
         // Act
-        var error = Client.ParseServerError(response);
-        var errorFromUtf8 = Client.ParseServerError(Encoding.UTF8.GetBytes(response));
+        var error = Client.ParseServerError(response.ToBytes());
 
         // Assert
         error.ShouldBeNull();
-        errorFromUtf8.ShouldBeNull();
     }
 }

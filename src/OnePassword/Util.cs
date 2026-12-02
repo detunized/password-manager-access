@@ -119,14 +119,11 @@ namespace PasswordManagerAccess.OnePassword
 
         internal static T Decrypt<T>(Encrypted encrypted, IDecryptor decryptor)
         {
-            var plaintext = decryptor.Decrypt(encrypted);
+            var plaintext = ReplaceInvalidUtf8(decryptor.Decrypt(encrypted));
             try
             {
-                // Invalid UTF-8 is parsed as text, so it gets replaced with U+FFFD like before instead of failing
-                var parsed = Utf8.IsValid(plaintext)
-                    ? JsonSerializer.Deserialize<T>(plaintext, JsonOptions.Default)
-                    : JsonSerializer.Deserialize<T>(plaintext.ToUtf8(), JsonOptions.Default);
-                return parsed ?? throw new InternalErrorException("Failed to parse JSON: got null");
+                return JsonSerializer.Deserialize<T>(plaintext, JsonOptions.Default)
+                    ?? throw new InternalErrorException("Failed to parse JSON: got null");
             }
             catch (JsonException e)
             {
@@ -138,6 +135,10 @@ namespace PasswordManagerAccess.OnePassword
         {
             return Decrypt<T>(Encrypted.Parse(encrypted), decryptor);
         }
+
+        // The JSON parser fails on invalid UTF-8, while the old string parsing replaced it with U+FFFD. Keep the old
+        // behavior. Valid input, which is practically all of it, is returned as is.
+        internal static byte[] ReplaceInvalidUtf8(byte[] utf8) => Utf8.IsValid(utf8) ? utf8 : utf8.ToUtf8().ToBytes();
 
         internal static void DecryptAesKey(Encrypted encryptedAesKey, Keychain keychain)
         {

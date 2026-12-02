@@ -201,6 +201,42 @@ namespace PasswordManagerAccess.Test.OnePassword
             overview.Title.ShouldBe("a\uFFFD");
         }
 
+        [Fact]
+        public void ReplaceInvalidUtf8_returns_valid_input_as_is()
+        {
+            // Arrange
+            var utf8 = "{\"title\":\"ä\"}".ToBytes();
+
+            // Act
+            var result = Util.ReplaceInvalidUtf8(utf8);
+
+            // Assert
+            result.ShouldBeSameAs(utf8);
+        }
+
+        [Fact]
+        public void ReplaceInvalidUtf8_replaces_invalid_bytes()
+        {
+            // Act
+            var result = Util.ReplaceInvalidUtf8(InvalidUtf8Json("a", "b"));
+
+            // Assert
+            result.ShouldBe("a\uFFFDb".ToBytes());
+        }
+
+        [Fact]
+        public void ReplaceInvalidUtf8_replaces_truncated_sequence_with_one_character()
+        {
+            // Arrange
+            byte[] utf8 = [.. "a".ToBytes(), 0xE2, 0x82, .. "b".ToBytes()];
+
+            // Act
+            var result = Util.ReplaceInvalidUtf8(utf8);
+
+            // Assert
+            result.ShouldBe("a\uFFFDb".ToBytes());
+        }
+
         //
         // Helper
         //
