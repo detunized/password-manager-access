@@ -1,5 +1,13 @@
 # Changelog
 
+## 38.3.0
+  - 1Password, ProtonPass: AES-GCM uses the platform implementation instead of the slow managed one.
+    A 1Password vault opens 2 to 6 times faster without the network
+  - 1Password: responses are parsed straight from the UTF-8 bytes and checked for a server error with one parse,
+    which halves the allocations of a vault download
+  - Common: on desktop the HTTP/2 stream window is 4 MB instead of 64 KB, so large responses don't wait for window
+    updates. A 10,000-item 1Password vault downloads twice as fast
+
 ## 38.2.0
   - Bitwarden: support the new account encryption (V2) that Bitwarden 2026.11.0 rolls out to new
     accounts and later to the existing ones: COSE user keys, type 7 cipher strings (XAES-256-GCM,
