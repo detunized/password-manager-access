@@ -60,21 +60,6 @@ public static class Client
         CancellationToken cancellationToken
     ) => DisposeTransportOnError(settings, transport => LogInApi(clientInfo, storage, transport, cancellationToken));
 
-    internal static Task<Session> DisposeTransportOnError(Settings settings, Func<RestTransport, Task<Session>> logIn) =>
-        ToCommonExceptions(async () =>
-        {
-            var transport = new RestTransport(settings);
-            try
-            {
-                return await logIn(transport).ConfigureAwait(false);
-            }
-            catch (Exception)
-            {
-                transport.Dispose();
-                throw;
-            }
-        });
-
     // This method downloads the vault from the server. The session must be obtained from LogIn.
     public static Task<Vault> DownloadVault(Session session, CancellationToken cancellationToken) =>
         ToCommonExceptions(async () =>
@@ -124,6 +109,21 @@ public static class Client
     //
     // Internal
     //
+
+    internal static Task<Session> DisposeTransportOnError(Settings settings, Func<RestTransport, Task<Session>> logIn) =>
+        ToCommonExceptions(async () =>
+        {
+            var transport = new RestTransport(settings);
+            try
+            {
+                return await logIn(transport).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                transport.Dispose();
+                throw;
+            }
+        });
 
     internal static string GenerateRandomDeviceId() => Guid.NewGuid().ToString();
 
@@ -199,7 +199,7 @@ public static class Client
 
         // Try to skip the login if we have a stored token from the last time
         var state = await LoadState(storage, cancellationToken).ConfigureAwait(false);
-        // TODO: This token might be for another base URL, client ID or SSO organization, see Model.Auth
+        // TODO: This token might be for another base URL or client ID, see Model.Auth
         var storedAuth = state.Auth;
         if (storedAuth != null && storedAuth.ExpiresAt > DateTime.UtcNow + TokenRefreshThreshold)
         {

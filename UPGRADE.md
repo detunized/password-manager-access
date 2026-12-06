@@ -44,6 +44,8 @@ The library keeps the device ID and the tokens in the storage, as one JSON value
 moves the old `auth` value there. Scope the storage to one account. With an API key, the old device
 ID isn't carried over, so the server sees a new device once.
 
+`Client.GenerateRandomDeviceId` is no longer public.
+
 ### Custom HTTP handler
 
 `CommonSettings.Handler` sends all the requests through an `HttpMessageHandler`. Bitwarden takes it
@@ -118,6 +120,8 @@ var vaults = await Client.OpenAll(username, password, settings, ui, storage, can
 - `LoginMode.Android` emulates the Proton Pass Android app, `LoginMode.Cli` the official Proton Pass
   CLI. A saved session is only resumed by the mode that created it, so switching modes requires a
   full login.
+- `Settings` derives from the new `CommonSettings`, which holds the settings shared by all
+  modules. Only ProtonPass takes it so far.
 - The saved session format changed. The first login after the upgrade is a full login, including
   2FA or CAPTCHA when Proton asks for it. The old storage keys `session-id`, `access-token`,
   `refresh-token` and `scopes` are no longer used and are not removed automatically.

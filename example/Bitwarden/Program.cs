@@ -5,8 +5,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Bitwarden;
@@ -16,7 +14,6 @@ using PasswordManagerAccess.Example.Common;
 // ReSharper disable once CheckNamespace
 namespace PasswordManagerAccess.Example.Bitwarden
 {
-
     public static class Program
     {
         public static async Task Main(string[] args)
@@ -54,17 +51,17 @@ namespace PasswordManagerAccess.Example.Bitwarden
 
             var storage = new PlainStorage();
             var session = await Client.LogIn(
-                    new ClientInfoApi
-                    {
-                        ClientId = config["client-id"],
-                        ClientSecret = config["client-secret"],
-                        Password = config["password"],
-                        BaseUrl = baseUrl,
-                    },
-                    new Settings(),
-                    storage,
-                    CancellationToken.None
-                );
+                new ClientInfoApi
+                {
+                    ClientId = config["client-id"],
+                    ClientSecret = config["client-secret"],
+                    Password = config["password"],
+                    BaseUrl = baseUrl,
+                },
+                new Settings(),
+                storage,
+                CancellationToken.None
+            );
 
             // Enable this to get a single item from a vault
             var getSingleItem = false;

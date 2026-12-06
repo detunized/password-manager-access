@@ -64,17 +64,12 @@
           "BouncyCastle.Cryptography": "2.4.0"
         }
       },
-      "Ristretto": {
-        "type": "Transitive",
-        "resolved": "1.0.1",
-        "contentHash": "ItXVYVpYoHRdAyMrRcO8LLtMib0gCEUSs88IW8nxE8La+XWGUq1Zho0JoCrU/JtqAKP+LXYJmqDyoFKGM+LPwA=="
-      },
       "U2fWin10": {
         "type": "Transitive",
         "resolved": "2.2.0",
         "contentHash": "vuOBVbfxhaXnJY3ahhi3/RoBFOzKnNAZh6jZd3PwtNyT7+Tu/WQuT6VG1Z7J3wVD40FiRt5CYUGHF24FHlGVAw=="
       },
-      "Devolutions.PasswordManagerAccess": {
+      "passwordmanageraccess": {
         "type": "Project",
         "dependencies": {
           "BCrypt.Net-Next": "[4.0.3, )",
@@ -86,7 +81,6 @@
           "Newtonsoft.Json": "[13.0.3, )",
           "OneOf": "[3.0.271, )",
           "PgpCore": "[6.5.1, )",
-          "Ristretto": "[1.0.1, )",
           "U2fWin10": "[2.2.0, )"
         }
       }

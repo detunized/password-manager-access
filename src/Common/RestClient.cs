@@ -364,18 +364,16 @@ namespace PasswordManagerAccess.Common
         {
             if (settings.Handler != null)
             {
-
                 return new HttpClient(settings.Handler, disposeHandler: false);
             }
 
             // The browser handles the cookies, the redirects, the compression and the proxy itself
             if (OperatingSystem.IsBrowser())
             {
-
                 return new HttpClient();
             }
 
-            return new HttpClient(MakeDefaultHandler(settings), true);
+            return new HttpClient(MakeDefaultHandler(), true);
         }
 
         // The default HTTP/2 stream window is 64 KB and grows slowly, so on a distant server a larger response waits round
@@ -383,11 +381,11 @@ namespace PasswordManagerAccess.Common
         internal const int Http2StreamWindowSize = 4 * 1024 * 1024;
 
         [UnsupportedOSPlatform("browser")]
-        internal static HttpMessageHandler MakeDefaultHandler(CommonSettings settings)
+        internal static HttpMessageHandler MakeDefaultHandler()
         {
             // On the other platforms HttpClientHandler may route to the native handlers, so they keep it
             if (!IsDesktop())
-                return MakeMobileHandler(settings);
+                return MakeMobileHandler();
 
             var handler = new SocketsHttpHandler
             {
@@ -421,7 +419,7 @@ namespace PasswordManagerAccess.Common
             OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux() || OperatingSystem.IsFreeBSD();
 
         [UnsupportedOSPlatform("browser")]
-        private static HttpClientHandler MakeMobileHandler(CommonSettings settings)
+        private static HttpClientHandler MakeMobileHandler()
         {
             var handler = new HttpClientHandler
             {

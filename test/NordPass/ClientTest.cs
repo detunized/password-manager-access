@@ -736,7 +736,7 @@ public partial class ClientTest : TestBase
     }
 
     //
-    // Shared folders (ref #9)
+    // Shared folders
     //
 
     [Fact]
@@ -879,7 +879,7 @@ public partial class ClientTest : TestBase
     }
 
     //
-    // Folder resolution (ref #15)
+    // Folder resolution
     //
 
     [Fact]

@@ -329,7 +329,7 @@ internal static class Model
     }
 
     // The JSON names match the old "auth" value, so the old value parses with this type.
-    // TODO: The stored tokens are reused without checking which base URL, client ID or SSO organization they're for.
+    // TODO: The stored tokens are reused without checking which base URL or client ID they're for.
     // Store those too and skip the tokens when they don't match, in case an app shares the storage between accounts.
     // First decide if the library should handle this, or the app should wipe the storage when the credentials change.
     internal record Auth
@@ -340,7 +340,7 @@ internal static class Model
         [JsonPropertyName("expiresAt")]
         public required DateTime ExpiresAt { get; init; }
 
-        // Optional, as it's only available in the SSO mode
+        // Optional, as the API key login doesn't return it
         [JsonPropertyName("refreshToken")]
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string? RefreshToken { get; init; }

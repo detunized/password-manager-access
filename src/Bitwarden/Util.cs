@@ -3,7 +3,6 @@
 
 #nullable enable
 
-using System;
 using System.Linq;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
@@ -19,13 +18,13 @@ internal static class Util
             Model.KdfMethod.Pbkdf2Sha256 => Pbkdf2.GenerateSha256(password.ToBytes(), Pbkdf2Salt(username), kdfInfo.Iterations, 32),
 
             Model.KdfMethod.Argon2id => Crypto.Argon2id(
-                    password.ToBytes(),
-                    Argon2Salt(username),
-                    kdfInfo.Iterations,
-                    kdfInfo.Memory!.Value * 1024,
-                    kdfInfo.Parallelism!.Value,
-                    32
-                ),
+                password.ToBytes(),
+                Argon2Salt(username),
+                kdfInfo.Iterations,
+                kdfInfo.Memory!.Value * 1024,
+                kdfInfo.Parallelism!.Value,
+                32
+            ),
 
             _ => throw new UnsupportedFeatureException($"Unsupported KDF method: {kdfInfo.Kdf}"),
         };

@@ -8,118 +8,115 @@
         x:CompileBindings="True"
         x:DataType="vm:MainWindowViewModel"
         Title="1Password">
-    <Grid>
-        <StackPanel Spacing="5" Margin="20" VerticalAlignment="Stretch">
+    <StackPanel Spacing="5" Margin="20" VerticalAlignment="Stretch">
 
-            <StackPanel Orientation="Horizontal" Spacing="15" Margin="0 5">
-                <TextBlock VerticalAlignment="Center">Login mode:</TextBlock>
-                <RadioButton GroupName="LoginMode" Content="Password" IsChecked="{Binding IsPasswordMode}" />
-                <RadioButton GroupName="LoginMode" Content="Service account" IsChecked="{Binding IsServiceAccountMode}" />
-            </StackPanel>
+        <StackPanel Orientation="Horizontal" Spacing="15" Margin="0 5">
+            <TextBlock VerticalAlignment="Center">Login mode:</TextBlock>
+            <RadioButton GroupName="LoginMode" Content="Password" IsChecked="{Binding IsPasswordMode}" />
+            <RadioButton GroupName="LoginMode" Content="Service account" IsChecked="{Binding IsServiceAccountMode}" />
+        </StackPanel>
+
+        <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
+            <TextBlock Margin="0 5">Username</TextBlock>
+            <TextBox Text="{Binding Username}" />
 
             <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
-                <TextBlock Margin="0 5">Username</TextBlock>
-                <TextBox Text="{Binding Username}" />
+                <TextBlock Margin="0 5">Password</TextBlock>
+                <TextBox Text="{Binding Password}" PasswordChar="*" />
 
-                <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
-                    <TextBlock Margin="0 5">Password</TextBlock>
-                    <TextBox Text="{Binding Password}" PasswordChar="*" />
-
-                    <TextBlock Margin="0 5">Account Key</TextBlock>
-                    <TextBox Text="{Binding AccountKey}" />
-                </StackPanel>
-
-                <TextBlock Margin="0 5">Device ID</TextBlock>
-                <DockPanel>
-                    <Button Command="{Binding GenerateDeviceId}" ToolTip.Tip="Generate random UUID" DockPanel.Dock="Right" Margin="5,0,0,0">🎲</Button>
-                    <TextBox Text="{Binding DeviceId}" />
-                </DockPanel>
-
-                <TextBlock Margin="0 5">Domain (optional)</TextBlock>
-                <TextBox Text="{Binding Domain}" Watermark="my.1password.com" />
+                <TextBlock Margin="0 5">Account Key</TextBlock>
+                <TextBox Text="{Binding AccountKey}" />
             </StackPanel>
 
-            <StackPanel Spacing="5" IsVisible="{Binding IsServiceAccountMode}">
-                <TextBlock Margin="0 5">Service account token</TextBlock>
-                <TextBox Text="{Binding ServiceAccountToken}" PasswordChar="*" Watermark="ops_..." />
+            <TextBlock Margin="0 5">Device ID</TextBlock>
+            <DockPanel>
+                <Button Command="{Binding GenerateDeviceId}" ToolTip.Tip="Generate random UUID" DockPanel.Dock="Right" Margin="5,0,0,0">🎲</Button>
+                <TextBox Text="{Binding DeviceId}" />
+            </DockPanel>
+
+            <TextBlock Margin="0 5">Domain (optional)</TextBlock>
+            <TextBox Text="{Binding Domain}" Watermark="my.1password.com" />
+        </StackPanel>
+
+        <StackPanel Spacing="5" IsVisible="{Binding IsServiceAccountMode}">
+            <TextBlock Margin="0 5">Service account token</TextBlock>
+            <TextBox Text="{Binding ServiceAccountToken}" PasswordChar="*" Watermark="ops_..." />
+        </StackPanel>
+
+        <StackPanel Spacing="5" Orientation="Horizontal">
+            <Button Command="{Binding Login}" IsEnabled="{Binding IsLoginEnabled}">Login</Button>
+            <Button Command="{Binding CancelLogin}" IsEnabled="{Binding IsCancelEnabled}">Cancel</Button>
+        </StackPanel>
+
+        <TextBlock Margin="0 5" Text="{Binding Status}" Foreground="Teal" />
+
+        <!-- MFA (password mode only) -->
+        <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
+            <Separator />
+
+            <StackPanel Spacing="5">
+                <TextBlock Text="{Binding MfaStatus}" Foreground="DarkGreen" />
+                <CheckBox IsChecked="{Binding RememberMe}" IsEnabled="{Binding IsMfaEnabled}">Remember me</CheckBox>
+                <TextBlock Text="{Binding MfaAttempt}" Foreground="DimGray" />
             </StackPanel>
 
-            <StackPanel Spacing="5" Orientation="Horizontal">
-                <Button Command="{Binding Login}" IsEnabled="{Binding IsLoginEnabled}">Login</Button>
-                <Button Command="{Binding CancelLogin}" IsEnabled="{Binding IsCancelEnabled}">Cancel</Button>
-            </StackPanel>
+            <Separator />
 
-            <TextBlock Margin="0 5" Text="{Binding Status}" Foreground="Teal" />
+            <StackPanel Spacing="20" Orientation="Horizontal">
 
-            <!-- MFA (password mode only) -->
-            <StackPanel Spacing="5" IsVisible="{Binding IsPasswordMode}">
-                <Separator />
-
-                <StackPanel Spacing="5">
-                    <TextBlock Text="{Binding MfaStatus}" Foreground="DarkGreen" />
-                    <CheckBox IsChecked="{Binding RememberMe}" IsEnabled="{Binding IsMfaEnabled}">Remember me</CheckBox>
-                    <TextBlock Text="{Binding MfaAttempt}" Foreground="DimGray" />
+                <!-- Google Auth -->
+                <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsGoogleAuthEnabled}">
+                    <TextBlock>Google Authenticator:</TextBlock>
+                    <TextBox Text="{Binding GoogleAuthPasscode}" />
+                    <Button Command="{Binding ApproveGoogleAuth}">Approve</Button>
                 </StackPanel>
 
-                <Separator />
-
-                <StackPanel Spacing="20" Orientation="Horizontal">
-
-                    <!-- Google Auth -->
-                    <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsGoogleAuthEnabled}">
-                        <TextBlock>Google Authenticator:</TextBlock>
-                        <TextBox Text="{Binding GoogleAuthPasscode}" />
-                        <Button Command="{Binding ApproveGoogleAuth}">Approve</Button>
-                    </StackPanel>
-
-                    <!-- WebAuthn -->
-                    <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsWebAuthnEnabled}">
-                        <TextBlock>WebAuthn:</TextBlock>
-                        <Button Command="{Binding ApproveWebAuthn}">Continue</Button>
-                    </StackPanel>
-
-                    <!-- Duo -->
-                    <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsDuoEnabled}">
-                        <TextBlock>Duo:</TextBlock>
-                        <ItemsControl ItemsSource="{Binding DuoMethods}" IsEnabled="{Binding IsDuoFactorSelectionEnabled}">
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <RadioButton Content="{Binding Name}" GroupName="Duo" IsChecked="{Binding IsChecked}" />
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-
-                        <Button Command="{Binding SelectDuo}" IsEnabled="{Binding IsDuoFactorSelectionEnabled}">Select</Button>
-
-                        <TextBox Text="{Binding DuoPasscode}" IsEnabled="{Binding IsDuoPasscodeEnabled}" />
-                        <Button Command="{Binding SubmitDuoPasscode}" IsEnabled="{Binding IsDuoPasscodeEnabled}">Submit passcode</Button>
-
-                        <TextBlock Margin="0 5" Text="{Binding DuoState}" Foreground="Blue" />
-                        <TextBlock Margin="0 5" Text="{Binding DuoStatus}" Foreground="Green" />
-                    </StackPanel>
-
+                <!-- WebAuthn -->
+                <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsWebAuthnEnabled}">
+                    <TextBlock>WebAuthn:</TextBlock>
+                    <Button Command="{Binding ApproveWebAuthn}">Continue</Button>
                 </StackPanel>
 
-                <Separator />
-
-                <!-- MFA methods -->
-                <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsMfaEnabled}">
-                    <TextBlock>Use a different MFA method:</TextBlock>
-                    <ItemsControl ItemsSource="{Binding EnabledMfaMethods}">
+                <!-- Duo -->
+                <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsDuoEnabled}">
+                    <TextBlock>Duo:</TextBlock>
+                    <ItemsControl ItemsSource="{Binding DuoMethods}" IsEnabled="{Binding IsDuoFactorSelectionEnabled}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate>
-                                <Button Content="{Binding Name}" Command="{Binding Select}" />
+                                <RadioButton Content="{Binding Name}" GroupName="Duo" IsChecked="{Binding IsChecked}" />
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                    <TextBlock>Or cancel:</TextBlock>
-                    <Button Content="Cancel MFA" Command="{Binding CancelMfa}" />
+
+                    <Button Command="{Binding SelectDuo}" IsEnabled="{Binding IsDuoFactorSelectionEnabled}">Select</Button>
+
+                    <TextBox Text="{Binding DuoPasscode}" IsEnabled="{Binding IsDuoPasscodeEnabled}" />
+                    <Button Command="{Binding SubmitDuoPasscode}" IsEnabled="{Binding IsDuoPasscodeEnabled}">Submit passcode</Button>
+
+                    <TextBlock Margin="0 5" Text="{Binding DuoState}" Foreground="Blue" />
+                    <TextBlock Margin="0 5" Text="{Binding DuoStatus}" Foreground="Green" />
                 </StackPanel>
 
+            </StackPanel>
+
+            <Separator />
+
+            <!-- MFA methods -->
+            <StackPanel Spacing="5" VerticalAlignment="Top" IsEnabled="{Binding IsMfaEnabled}">
+                <TextBlock>Use a different MFA method:</TextBlock>
+                <ItemsControl ItemsSource="{Binding EnabledMfaMethods}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Content="{Binding Name}" Command="{Binding Select}" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <TextBlock>Or cancel:</TextBlock>
+                <Button Content="Cancel MFA" Command="{Binding CancelMfa}" />
             </StackPanel>
 
         </StackPanel>
 
-    </Grid>
+    </StackPanel>
 
 </Window>

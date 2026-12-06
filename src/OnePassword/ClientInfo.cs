@@ -65,9 +65,6 @@ internal record ClientInfo
         };
     }
 
-    // Minimal desktop client info for requests that don't need app or device context (e.g. SSO check)
-    internal static ClientInfo ForDesktop() => ForDesktop(new AppInfo { Name = "", Version = "" }, "");
-
     //
     // Platform templates (OpUserAgent uses {0} as a placeholder for deviceUuid)
     //

@@ -153,6 +153,26 @@ public partial class ClientTest
         flow.RequestCount.ShouldBe(9);
     }
 
+    [Fact]
+    public async Task LogInGeneric_keeps_tokens_when_profile_retries_are_exhausted()
+    {
+        // Arrange
+        var storage = new MemoryStorage();
+        var flow = new RestFlow { UseSystemJson = true }.Post(TokenJson);
+        AddUnavailableGets(flow);
+        var rest = Client.MakeRestClient(BaseUrl, flow);
+
+        // Act
+        var exception = await Should.ThrowAsync<TemporaryServerErrorException>(
+            () => Client.LogInGeneric("cli", "device", Password, new() { ["grant_type"] = "client_credentials" }, storage, rest, rest, DefaultCt)
+        );
+
+        // Assert
+        exception.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        ReadAuth(storage)!.RefreshToken.ShouldBe("refresh-token");
+        flow.RequestCount.ShouldBe(5);
+    }
+
     //
     // Helpers
     //
@@ -192,21 +212,10 @@ public partial class ClientTest
             flow.Post("<html>unavailable</html>", HttpStatusCode.ServiceUnavailable);
     }
 
-    private static string MakeProfileJson()
+    private static void AddUnavailableGets(RestFlow flow)
     {
-        var derivedKey = Pbkdf2.GenerateSha256(Password.ToBytes(), Util.Pbkdf2Salt(Email), 1, 32);
-        var expandedKey = Util.ExpandKey(derivedKey);
-        var iv = new byte[16];
-        var ciphertext = Crypto.EncryptAes256Cbc(RetryVaultKey, iv, expandedKey[..32]);
-        var mac = Crypto.HmacSha256(expandedKey[32..], iv.Concat(ciphertext).ToArray());
-        return JsonSerializer.Serialize(
-            new Model.Profile
-            {
-                Email = Email,
-                Key = $"2.{Convert.ToBase64String(iv)}|{Convert.ToBase64String(ciphertext)}|{Convert.ToBase64String(mac)}",
-            },
-            JsonOptions.Default
-        );
+        for (var i = 0; i < 4; i++)
+            flow.Get("<html>unavailable</html>", HttpStatusCode.ServiceUnavailable);
     }
 
     private static string MakeVaultJson() =>

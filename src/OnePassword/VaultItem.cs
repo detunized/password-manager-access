@@ -79,8 +79,14 @@ public class VaultItem
         if (string.IsNullOrWhiteSpace(dateString))
             return default;
 
-        if (DateTime.TryParse(dateString, System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.RoundtripKind, out var result))
+        if (
+            DateTime.TryParse(
+                dateString,
+                System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.RoundtripKind,
+                out var result
+            )
+        )
             return result;
 
         // Return default if parsing fails

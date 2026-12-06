@@ -17,7 +17,7 @@ using U2fWin10;
 
 namespace PasswordManagerAccess.OnePassword
 {
-    public static partial class Client
+    public static class Client
     {
         public const string DefaultDomain = "my.1password.com";
 

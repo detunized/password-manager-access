@@ -8,8 +8,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
-using System.Net.Sockets;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using PasswordManagerAccess.Common;
@@ -20,14 +18,11 @@ namespace PasswordManagerAccess.Test.Common;
 
 public class RestTransportTest
 {
-
     [NotInBrowserFact("SocketsHttpHandler is not supported in the browser")]
     public void MakeDefaultHandler_uses_large_HTTP2_stream_window()
     {
-        // Arrange
-
         // Act
-        using var handler = RestTransport.MakeDefaultHandler(new CommonSettings());
+        using var handler = RestTransport.MakeDefaultHandler();
 
         // Assert
         var sockets = handler.ShouldBeOfType<SocketsHttpHandler>();
@@ -218,22 +213,6 @@ public class RestTransportTest
             Disposed = true;
             base.Dispose(disposing);
         }
-    }
-
-    // Answers the first request like an HTTP proxy would and returns its request line
-    private static async Task<string> ServeOneRequest(TcpListener listener)
-    {
-        using var client = await listener.AcceptTcpClientAsync();
-        await using var stream = client.GetStream();
-        using var reader = new StreamReader(stream, Encoding.ASCII, leaveOpen: true);
-
-        var requestLine = await reader.ReadLineAsync() ?? "";
-
-        // Skip the headers
-        while (!string.IsNullOrEmpty(await reader.ReadLineAsync())) { }
-
-        await stream.WriteAsync("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"u8.ToArray());
-        return requestLine;
     }
 
     //

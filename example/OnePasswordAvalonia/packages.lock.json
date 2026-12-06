@@ -66,12 +66,6 @@
           "Avalonia": "11.3.22"
         }
       },
-      "Selenium.WebDriver": {
-        "type": "Direct",
-        "requested": "[4.24.0, )",
-        "resolved": "4.24.0",
-        "contentHash": "pwpNZQPCtDFH07nCliNMT/YRR5NhlPmxsrh/9e7PQsI/TfSUBy/VEdA6QwDY2WybzVZ6SlYSu1bv3cWKkiN8/w=="
-      },
       "Avalonia.Angle.Windows.Natives": {
         "type": "Transitive",
         "resolved": "2.1.25547.20250602",
@@ -267,11 +261,6 @@
           "System.ComponentModel.Annotations": "5.0.0"
         }
       },
-      "Ristretto": {
-        "type": "Transitive",
-        "resolved": "1.0.1",
-        "contentHash": "ItXVYVpYoHRdAyMrRcO8LLtMib0gCEUSs88IW8nxE8La+XWGUq1Zho0JoCrU/JtqAKP+LXYJmqDyoFKGM+LPwA=="
-      },
       "SkiaSharp": {
         "type": "Transitive",
         "resolved": "2.88.9",
@@ -332,11 +321,11 @@
       "common": {
         "type": "Project",
         "dependencies": {
-          "Devolutions.PasswordManagerAccess": "[1.0.0, )",
-          "Otp.NET": "[1.4.0, )"
+          "Otp.NET": "[1.4.0, )",
+          "PasswordManagerAccess": "[1.0.0, )"
         }
       },
-      "Devolutions.PasswordManagerAccess": {
+      "passwordmanageraccess": {
         "type": "Project",
         "dependencies": {
           "BCrypt.Net-Next": "[4.0.3, )",
@@ -348,7 +337,6 @@
           "Newtonsoft.Json": "[13.0.3, )",
           "OneOf": "[3.0.271, )",
           "PgpCore": "[6.5.1, )",
-          "Ristretto": "[1.0.1, )",
           "U2fWin10": "[2.2.0, )"
         }
       }

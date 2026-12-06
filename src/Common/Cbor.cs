@@ -24,7 +24,7 @@ namespace PasswordManagerAccess.Common;
 //   - null, undefined: null
 // Tags are not supported. The input is not trusted, so the nesting, the number of values and the size of the maps
 // are limited to keep the time and memory in check.
-// TODO: Replace the parsing with CborReader from System.Formats.Cbor, see #91
+// TODO: Replace the parsing with CborReader from System.Formats.Cbor
 internal static class Cbor
 {
     public const int MaxDepth = 64;

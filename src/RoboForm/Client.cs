@@ -369,7 +369,7 @@ namespace PasswordManagerAccess.RoboForm
                 throw MakeError(response);
 
             // TODO: Verify the server final message (x-sib-auth-finalmessage) to complete the mutual
-            //       SCRAM handshake (#47). Its v= must equal HMAC(serverKey, authMessage), where
+            //       SCRAM handshake. Its v= must equal HMAC(serverKey, authMessage), where
             //       serverKey = HMAC(saltedPassword, "Server Key"). The app enforces it only for
             //       roboform.com/roboform.eu hosts.
 
